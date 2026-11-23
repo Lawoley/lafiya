@@ -1,0 +1,145 @@
+// Lafiya — danger-sign rules engine (deterministic protocol rules).
+//
+// IMCI-style danger-sign logic for a trained Community Health Extension
+// Worker. This is DECISION SUPPORT for a trained worker, never diagnosis:
+// the flags restate the protocol checks a CHEW is trained to make, and the
+// action on every red flag is referral. The rules are deterministic code —
+// a safety check that waits for a network or a model is not a safety check,
+// so this engine runs on-device, offline, every time.
+//
+// Pure and importable from Node for testing.
+
+function has(structured, id) {
+  return structured.symptomIds.includes(id);
+}
+
+/** Fast-breathing threshold (breaths/min) by age band, IMCI-style. */
+export function fastBreathingThreshold(ageMonths) {
+  if (ageMonths == null) return null;
+  if (ageMonths < 2) return 60;
+  if (ageMonths < 12) return 50;
+  if (ageMonths < 60) return 40;
+  return null; // adult thresholds handled by worker judgement
+}
+
+/**
+ * Evaluate danger-sign flags for a structured note.
+ * @returns {Array<{level:'red'|'amber', id:string, title:string, action:string, evidence:string}>}
+ */
+export function evaluateDangerSigns(structured) {
+  const flags = [];
+  const age = structured.ageMonths;
+  const under5 = age != null && age < 60;
+
+  const red = (id, title, action, evidence) => flags.push({ level: 'red', id, title, action, evidence });
+  const amber = (id, title, action, evidence) => flags.push({ level: 'amber', id, title, action, evidence });
+
+  // --- General danger signs (any age) ---
+  if (has(structured, 'convulsions')) {
+    red('convulsions', 'Convulsions', 'Refer urgently today. Keep the patient safe and on their side during a fit.', 'Convulsions recorded in the note.');
+  }
+  if (has(structured, 'unconscious') || has(structured, 'lethargic')) {
+    red('lethargic', 'Lethargic or unconscious', 'Refer urgently today. Do not give food or drink.', 'Patient is lethargic, very sleepy, or unconscious.');
+  }
+  if (has(structured, 'vomiting_everything')) {
+    red('vomiting_everything', 'Vomits everything', 'Refer today. The patient cannot keep fluids down.', 'Vomiting everything was recorded.');
+  } else if (has(structured, 'not_eating')) {
+    red('not_eating', 'Unable to eat or drink', 'Refer today. Inability to eat or drink is a general danger sign.', 'Not eating / not drinking was recorded.');
+  }
+  if (has(structured, 'sunken_eyes') && has(structured, 'diarrhoea')) {
+    red('dehydration', 'Signs of dehydration', 'Start ORS now and refer today.', 'Sunken eyes with diarrhoea suggests dehydration.');
+  }
+
+  // --- Breathing ---
+  if (has(structured, 'chest_indrawing')) {
+    red('chest_indrawing', 'Chest indrawing', 'Refer urgently today. Chest indrawing is a severe sign.', 'Chest indrawing was recorded.');
+  } else if (has(structured, 'fast_breathing')) {
+    if (under5) {
+      const t = fastBreathingThreshold(age);
+      red('fast_breathing_u5', 'Fast breathing in a young child', `Refer today. Fast breathing (threshold ${t}/min at this age) with illness suggests pneumonia.`, 'Fast breathing recorded in a child under five.');
+    } else {
+      amber('fast_breathing', 'Fast breathing', 'Assess at the centre today; count the breathing rate for one full minute.', 'Fast breathing was recorded.');
+    }
+  }
+
+  // --- Fever ---
+  if (has(structured, 'fever')) {
+    if (age != null && age < 2) {
+      red('fever_infant', 'Fever in a baby under 2 months', 'Refer urgently today. Any fever at this age is serious.', 'Fever recorded in an infant under two months.');
+    }
+    if (has(structured, 'stiff_neck') || (has(structured, 'rash') && has(structured, 'headache'))) {
+      red('fever_neck', 'Fever with stiff neck / rash', 'Refer urgently today. Consider meningitis.', 'Fever with stiff neck or rash and headache.');
+    }
+    if (structured.durationDays != null && structured.durationDays >= 3 && !flags.some((f) => f.level === 'red')) {
+      amber('fever_long', 'Fever for 3 or more days', 'Test for malaria and review at the centre today.', 'Fever has lasted three days or more.');
+    }
+  }
+
+  // --- Diarrhoea ---
+  if (has(structured, 'blood_in_stool')) {
+    red('blood_in_stool', 'Blood in stool', 'Refer today. Start ORS.', 'Blood in the stool was recorded.');
+  } else if (has(structured, 'diarrhoea') && structured.durationDays != null && structured.durationDays >= 14) {
+    amber('diarrhoea_long', 'Persistent diarrhoea (14+ days)', 'Review at the centre; continue ORS and zinc.', 'Diarrhoea has lasted fourteen days or more.');
+  }
+
+  // --- Pregnancy ---
+  if (structured.pregnant) {
+    if (has(structured, 'bleeding')) {
+      red('preg_bleeding', 'Bleeding in pregnancy', 'Refer urgently today. Do not examine internally; keep her resting.', 'Bleeding recorded in pregnancy.');
+    }
+    if (has(structured, 'headache') && (has(structured, 'blurred_vision') || has(structured, 'swollen_feet'))) {
+      red('preg_preeclampsia', 'Possible pre-eclampsia', 'Refer urgently today. Severe headache with blurred vision or swelling in pregnancy is an emergency.', 'Headache with blurred vision or swelling in pregnancy.');
+    }
+    if (has(structured, 'baby_not_moving')) {
+      red('preg_no_movement', 'Baby not moving', 'Refer today for assessment of the baby.', 'Reduced or absent baby movement recorded.');
+    }
+    if (has(structured, 'convulsions')) {
+      red('preg_convulsions', 'Convulsions in pregnancy', 'Refer urgently — emergency. Protect her from injury during the fit.', 'Convulsions recorded in pregnancy.');
+    }
+  }
+
+  // --- Nutrition ---
+  if (has(structured, 'wasting') || has(structured, 'swollen_feet')) {
+    if (!structured.pregnant) {
+      amber('malnutrition', 'Possible severe malnutrition', 'Measure MUAC and refer to the centre this week; same day if appetite is poor.', 'Visible wasting or swollen feet recorded.');
+    }
+  }
+
+  // --- Ear ---
+  if (has(structured, 'ear_pain') && !flags.length) {
+    amber('ear', 'Ear pain or discharge', 'Review at the centre; check for mastoid swelling behind the ear.', 'Ear pain or discharge recorded.');
+  }
+
+  // Sort: reds first, stable order otherwise.
+  return flags.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
+}
+
+/** Highest severity in a flag list: 'red' | 'amber' | null */
+export function worstLevel(flags) {
+  if (flags.some((f) => f.level === 'red')) return 'red';
+  if (flags.some((f) => f.level === 'amber')) return 'amber';
+  return null;
+}
+
+/**
+ * Incremental cue scan for live flagging (used by the Field variant while a
+ * note is being dictated): returns the danger-relevant cue ids present in a
+ * partial text, so the UI can warn before structuring is even run.
+ */
+export function scanDangerCues(text) {
+  const lower = ` ${String(text || '').toLowerCase()} `;
+  const ids = [];
+  const checks = [
+    ['convulsions', /convuls|fits?\b|jerking|seizure/],
+    ['unconscious', /unconscious|passed out|won'?t wake|not responding|very sleepy|lethargic|floppy/],
+    ['chest_indrawing', /chest (pulling|drawing|sucking) in|indrawing|ribs showing/],
+    ['fast_breathing', /breathing (fast|quickly|rapidly)|fast breathing|breathless|panting/],
+    ['not_eating', /not eating|won'?t eat|refus\w+ (food|to eat)|not drinking|can'?t (eat|drink|breastfeed)/],
+    ['vomiting_everything', /vomit\w* everything|vomit\w* all/],
+    ['blood_in_stool', /blood\w* in (the )?stool|bloody stool/],
+    ['bleeding', /bleeding|losing blood/],
+    ['baby_not_moving', /baby (is )?not moving|baby stopped moving|no (fetal|baby) movement/],
+  ];
+  for (const [id, re] of checks) if (re.test(lower)) ids.push(id);
+  return ids;
+}

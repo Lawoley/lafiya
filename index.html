@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Lafiya — Offline Visit Companion</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brandline">
+    <img src="icons/icon-192.png" alt="" class="brand-icon">
+    <h1>LAFIYA</h1>
+  </div>
+  <p id="status-line" class="status-line">Checking this phone…</p>
+</header>
+
+<nav class="segmented" role="navigation">
+  <button data-goto="board" class="seg active">Board</button>
+  <button data-goto="new" class="seg">New visit</button>
+  <button data-goto="guideline" class="seg">Guideline</button>
+  <button data-goto="centre" class="seg">Centre</button>
+</nav>
+
+<div id="offline-banner" class="offline-banner" hidden>OFFLINE — everything on this phone still works. Visits, danger signs and guidelines are on-device.</div>
+
+<main>
+  <!-- BOARD: triage first -->
+  <section id="screen-board" class="screen active">
+    <div class="triage-tiles">
+      <div class="tile tile-red"><span id="count-red" class="tile-num">0</span><span>REFER TODAY</span></div>
+      <div class="tile tile-amber"><span id="count-amber" class="tile-num">0</span><span>REVIEW</span></div>
+      <div class="tile tile-clear"><span id="count-clear" class="tile-num">0</span><span>ROUTINE</span></div>
+    </div>
+    <button class="btn btn-big btn-primary" data-goto="new">+ NEW VISIT</button>
+    <div id="visit-list" class="visit-list"></div>
+    <div id="visit-empty" class="empty-state" hidden>
+      <p class="empty-title">No visits yet today</p>
+      <p>Tap NEW VISIT. Say the visit out loud — Lafiya listens for danger signs while you speak.</p>
+    </div>
+  </section>
+
+  <!-- NEW VISIT: guided 3 steps -->
+  <section id="screen-new" class="screen">
+    <ol class="steps">
+      <li id="step-dot-1" class="step-dot active">1 · Say it</li>
+      <li id="step-dot-2" class="step-dot">2 · Check it</li>
+      <li id="step-dot-3" class="step-dot">3 · Saved</li>
+    </ol>
+
+    <div id="step-1">
+      <label class="field-label" for="note-input">Say or type the visit</label>
+      <textarea id="note-input" rows="4" placeholder="Amina, two years, fever since yesterday, not eating, breathing fast"></textarea>
+      <div class="row gap">
+        <button id="mic-btn" class="btn btn-ghost" type="button">🎙 SPEAK</button>
+        <button id="sample-btn" class="btn btn-ghost" type="button">SAMPLE</button>
+      </div>
+      <p id="mic-error" class="error-text" hidden></p>
+      <div id="live-panel" class="live-panel" hidden>
+        <p class="live-title">Heard so far:</p>
+        <div id="live-chips" class="chips"></div>
+      </div>
+      <div id="live-danger" class="live-danger" hidden></div>
+      <button id="structure-btn" class="btn btn-big btn-primary" type="button">CHECK THIS VISIT →</button>
+      <p class="privacy-note">🔒 Structured on this phone only. Patient details never go to the cloud.</p>
+    </div>
+
+    <div id="step-2" hidden>
+      <h2>The check</h2>
+      <div class="result-head">
+        <p id="result-summary" class="result-summary"></p>
+        <span id="summary-badge" class="badge"></span>
+      </div>
+      <dl id="result-fields" class="fields"></dl>
+      <div id="corrections-panel" class="corrections" hidden>
+        <p class="corrections-title">The checker verified the model's reading:</p>
+        <ul id="corrections-list"></ul>
+      </div>
+      <div id="flags-panel"></div>
+      <p id="ack-hint" class="hint" hidden>Tick each red flag to confirm you have seen the action before saving.</p>
+      <button id="save-btn" class="btn btn-big btn-primary" type="button" disabled>SAVE VISIT</button>
+      <button id="back-btn" class="btn btn-ghost" type="button">← Back to the note</button>
+    </div>
+
+    <div id="step-3" hidden>
+      <div class="saved-box">
+        <p class="saved-big">✓ SAVED ON THIS PHONE</p>
+        <p>It will sync when you are back in range at the centre.</p>
+        <button class="btn btn-big btn-primary" data-goto="board" type="button">BACK TO BOARD</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- GUIDELINE -->
+  <section id="screen-guideline" class="screen">
+    <h2>Guideline Q&amp;A</h2>
+    <p class="hint">Answers come from the protocol pack on this phone. No signal needed.</p>
+    <label class="field-label" for="qa-input">Your question</label>
+    <input id="qa-input" type="text" placeholder="How fast is fast breathing for a baby of 8 months?">
+    <button id="qa-btn" class="btn btn-big btn-primary" type="button">ASK</button>
+    <div id="qa-result" class="panel" hidden>
+      <div class="result-head"><h3>Answer</h3><span id="qa-badge" class="badge"></span></div>
+      <p id="qa-text"></p>
+      <p id="qa-sources" class="sources"></p>
+    </div>
+
+    <h3 class="section-title">Explain it simply</h3>
+    <label class="field-label" for="explain-input">Instruction for the mother</label>
+    <textarea id="explain-input" rows="2">Complete the full course of ORS and zinc. Administer paracetamol twice daily.</textarea>
+    <button id="explain-btn" class="btn btn-big btn-primary" type="button">EXPLAIN IT SIMPLY</button>
+    <div id="explain-result" class="panel" hidden>
+      <div class="result-head"><h3>Say it like this</h3><span id="explain-badge" class="badge"></span></div>
+      <p id="explain-text"></p>
+    </div>
+  </section>
+
+  <!-- CENTRE -->
+  <section id="screen-centre" class="screen">
+    <h2>At the centre</h2>
+    <p class="hint">Back in range, the cloud does the heavy work. These are the only cloud features.</p>
+    <div class="panel">
+      <h3>Sync</h3>
+      <p id="sync-status">—</p>
+      <button id="sync-btn" class="btn btn-primary" type="button">SYNC NOW</button>
+    </div>
+    <div class="panel">
+      <h3>Referral letter</h3>
+      <label class="field-label" for="referral-select">Visit</label>
+      <select id="referral-select"></select>
+      <button id="referral-btn" class="btn btn-big btn-primary" type="button">DRAFT REFERRAL LETTER</button>
+      <div id="referral-result" hidden>
+        <div class="result-head"><h3>Draft</h3><span id="referral-badge" class="badge"></span></div>
+        <pre id="referral-text" class="draft"></pre>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Weekly caseload summary</h3>
+      <button id="weekly-btn" class="btn btn-big btn-primary" type="button">DRAFT WEEKLY SUMMARY</button>
+      <div id="weekly-result" hidden>
+        <div class="result-head"><h3>Draft</h3><span id="weekly-badge" class="badge"></span></div>
+        <pre id="weekly-text" class="draft"></pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<p class="disclaimer">Lafiya supports a trained health worker's own judgement. It does not diagnose. When in doubt, refer.</p>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

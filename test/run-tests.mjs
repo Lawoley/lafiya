@@ -1,0 +1,101 @@
+// Lafiya (Field variant) — end-to-end logic tests. Run: node test/run-tests.mjs
+// Covers the shared engines, this variant's model-first/parser-verified
+// merge, the live scan used during dictation, and the Centre drafts.
+import assert from 'node:assert';
+import { parseVisitNote } from '../js/core/parse-note.js';
+import { evaluateDangerSigns } from '../js/core/danger-signs.js';
+import { createRouter, MODES, InferenceUnavailableError } from '../js/ai/router.js';
+import { structureVisit, liveScan, mergeModelStructure, explainSimply, draftReferralLetter } from '../js/pipeline.js';
+
+let passed = 0;
+const ok = (name, fn) => { fn(); passed++; console.log(`  ✓ ${name}`); };
+const okAsync = async (name, fn) => { await fn(); passed++; console.log(`  ✓ ${name}`); };
+
+const HERO = 'Amina, two years, fever since yesterday, not eating, breathing fast';
+
+console.log('Shared engines — hero note');
+ok('parser + rules raise the two red flags', () => {
+  const flags = evaluateDangerSigns(parseVisitNote(HERO));
+  const ids = flags.filter((f) => f.level === 'red').map((f) => f.id);
+  assert.ok(ids.includes('fast_breathing_u5') && ids.includes('not_eating'));
+});
+
+console.log('Verifier — mergeModelStructure');
+ok('a symptom the model dropped is restored (union, parser cannot lose)', () => {
+  const parsed = parseVisitNote(HERO);
+  const merged = mergeModelStructure({ patientName: 'Amina', ageMonths: 24, symptoms: ['fever', 'fast_breathing'] }, parsed);
+  assert.ok(merged.structured.symptomIds.includes('not_eating'));
+  assert.ok(merged.corrections.some((c) => c.includes('restored')));
+});
+ok('invented model symptom ids are filtered out', () => {
+  const parsed = parseVisitNote(HERO);
+  const merged = mergeModelStructure({ symptoms: ['fever', 'telepathy'] }, parsed);
+  assert.ok(!merged.structured.symptomIds.includes('telepathy'));
+});
+ok('age disagreement: the checker wins and logs it', () => {
+  const parsed = parseVisitNote(HERO);
+  const merged = mergeModelStructure({ ageMonths: 30, symptoms: ['fever', 'not_eating', 'fast_breathing'] }, parsed);
+  assert.equal(merged.structured.ageMonths, 24);
+  assert.ok(merged.corrections.some((c) => c.includes('Age disagreement')));
+});
+ok('model fills a name the checker missed', () => {
+  const parsed = parseVisitNote('two years old, fever since yesterday');
+  assert.equal(parsed.patientName, null);
+  const merged = mergeModelStructure({ patientName: 'Amina', symptoms: ['fever'] }, parsed);
+  assert.equal(merged.structured.patientName, 'Amina');
+});
+ok('unusable model output falls back to the parse', () => {
+  const parsed = parseVisitNote(HERO);
+  const merged = mergeModelStructure(null, parsed);
+  assert.equal(merged.structured.patientName, 'Amina');
+  assert.ok(merged.corrections.length >= 1);
+});
+
+console.log('Live scan — flagging during dictation');
+ok('partial note already surfaces the fast-breathing cue', () => {
+  const scan = liveScan('Amina, two years, breathing fast');
+  assert.ok(scan.cueIds.includes('fast_breathing'));
+});
+ok('full hero text raises live red flags before structuring', () => {
+  const scan = liveScan(HERO);
+  assert.ok(scan.flags.some((f) => f.level === 'red' && f.id === 'fast_breathing_u5'));
+  assert.ok(scan.flags.some((f) => f.level === 'red' && f.id === 'not_eating'));
+});
+ok('empty text scans clean', () => {
+  const scan = liveScan('');
+  assert.equal(scan.flags.length, 0);
+  assert.equal(scan.cueIds.length, 0);
+});
+
+console.log('Pipeline — hero end to end (no local model in Node)');
+await okAsync('structureVisit degrades to the checker and says so', async () => {
+  const r = await structureVisit(HERO);
+  assert.equal(r.summaryServedBy, 'local-rules');
+  assert.ok(r.corrections.some((c) => c.includes('unavailable')));
+  assert.ok(r.flags.length >= 2);
+  assert.ok(r.summary.includes('Amina'));
+});
+await okAsync('explainSimply stays on-device', async () => {
+  const r = await explainSimply('Administer paracetamol twice daily.');
+  assert.equal(r.servedBy, 'local-rules');
+  assert.ok(r.text.toLowerCase().includes('morning and night'));
+});
+await okAsync('referral draft is a labelled cloud preview', async () => {
+  const { structured, flags, summary } = await structureVisit(HERO);
+  const r = await draftReferralLetter({ createdAt: Date.now(), structured, flags, summary });
+  assert.equal(r.servedBy, 'cloud-preview');
+  assert.ok(r.text.includes('Amina'));
+});
+
+console.log('Router — mode enforcement');
+await okAsync('on-device-only never calls cloud', async () => {
+  let cloudCalls = 0;
+  const router = createRouter({
+    onDevice: async () => { throw new Error('nano missing'); },
+    cloud: async () => { cloudCalls++; return 'x'; },
+  });
+  await assert.rejects(router.generate({ feature: 'x', mode: MODES.ON_DEVICE_ONLY, prompt: 'p' }), InferenceUnavailableError);
+  assert.equal(cloudCalls, 0);
+});
+
+console.log(`\nAll ${passed} tests passed.`);
