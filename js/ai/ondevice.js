@@ -1,14 +1,14 @@
-// Lafiya — on-device transport: Gemini Nano through Chrome's built-in AI
-// (the Prompt API). In the shipped architecture this is the on-device leg
-// of Firebase AI Logic hybrid inference on Chrome: Firebase AI Logic's
-// on-device mode is served by the browser's built-in model, and this
-// transport speaks to that same built-in model through the gateway so the
-// app has exactly one inference entry point.
+// Lafiya — on-device CAPABILITY PROBE (no inference happens here).
 //
-// Detection is honest: we report 'available', 'downloadable',
-// 'downloading', or 'unavailable', and the UI shows the real state. Where
-// the model is absent, on-device-only features use the deterministic
-// on-device engines (parser + protocol rules) instead — never the cloud.
+// This module only answers one question for the UI status line: does this
+// browser expose Chrome's built-in on-device model, and in what state?
+// It performs no generation. All on-device *inference* goes through the
+// Firebase AI Logic SDK's hybrid on-device mode in firebase-ai.js — the
+// contest requires every inference call to pass through Firebase AI
+// Logic, so the direct Prompt API generation that used to live here was
+// removed on 28 Nov (see the stones review). Where the model is absent
+// or not ready, on-device-only features use the deterministic on-device
+// engines (parser + protocol rules) instead — never the cloud.
 
 function languageModelApi() {
   if (typeof globalThis !== 'undefined') {
@@ -34,27 +34,5 @@ export async function detectOnDeviceAI() {
     return { supported: true, state: map[state] || 'unavailable' };
   } catch (_) {
     return { supported: true, state: 'unavailable' };
-  }
-}
-
-const SYSTEM_PROMPT =
-  'You are the on-device assistant inside Lafiya, a visit companion for a trained Community Health Extension Worker in rural Nigeria. ' +
-  'You give short, plain, protocol-based help. You never diagnose; you support the worker\'s own judgement and referral decisions.';
-
-/** Generate with Gemini Nano. Throws if the model is not usable. */
-export async function generateOnDevice(prompt) {
-  const api = languageModelApi();
-  if (!api) throw new Error('On-device model API not present in this browser.');
-  const { state } = await detectOnDeviceAI();
-  if (state !== 'available') {
-    throw new Error(`On-device model not ready (state: ${state}).`);
-  }
-  const session = await api.create({
-    initialPrompts: [{ role: 'system', content: SYSTEM_PROMPT }],
-  });
-  try {
-    return await session.prompt(prompt);
-  } finally {
-    if (typeof session.destroy === 'function') session.destroy();
   }
 }

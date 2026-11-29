@@ -9,6 +9,7 @@ import { structureVisit, liveScan, explainSimply, answerGuideline, draftReferral
 import { listVisits, addVisit, unsyncedVisits, markSynced } from './store.js';
 import { worstLevel } from './core/danger-signs.js';
 import { getAIStatus } from './ai/firebase-ai.js';
+import { syncVisitsToFirestore } from './ai/firestore-sync.js';
 
 const $ = (id) => document.getElementById(id);
 const SAMPLE = 'Amina, two years, fever since yesterday, not eating, breathing fast';
@@ -53,6 +54,7 @@ async function renderStatus() {
   else if (st.onDevice.supported) parts.push(`On-device model ${st.onDevice.state} — checker active`);
   else parts.push('On-device checker active (no local model in this browser)');
   parts.push(st.cloudConfigured ? 'Cloud connected' : 'Cloud not connected yet — Centre drafts are previews');
+  if (st.cloudConfigured) parts.push(st.appCheck === 'initialised' ? 'App Check on' : 'App Check OFF — check the project config');
   $('status-line').textContent = parts.join(' · ');
 }
 
@@ -232,12 +234,32 @@ function renderCentre() {
   $('referral-select').innerHTML = visits.map((v) => `<option value="${v.id}">${escapeHtml(v.structured.patientName || 'Patient')} — ${new Date(v.createdAt).toLocaleDateString()}</option>`).join('');
 }
 
-$('sync-btn').addEventListener('click', () => {
+$('sync-btn').addEventListener('click', async () => {
   const pending = unsyncedVisits();
   if (!pending.length) { $('sync-status').textContent = 'Everything is already synced.'; return; }
-  markSynced(pending.map((v) => v.id));
-  $('sync-status').textContent = `Synced ${pending.length} visit(s) (preview — Firestore connects with the Firebase project).`;
-  renderCentre();
+  const btn = $('sync-btn');
+  btn.disabled = true;
+  $('sync-status').textContent = 'Syncing…';
+  try {
+    const r = await syncVisitsToFirestore(pending);
+    if (r === null) {
+      // Firebase not configured yet: the labelled preview behaviour.
+      markSynced(pending.map((v) => v.id));
+      $('sync-status').textContent = `Synced ${pending.length} visit(s) (preview — Firestore connects with the Firebase project).`;
+    } else {
+      // Mark synced ONLY what Firestore confirmed; failures stay on the
+      // phone, still flagged unsynced, and retry on the next sync.
+      if (r.syncedIds.length) markSynced(r.syncedIds);
+      $('sync-status').textContent = r.failures.length
+        ? `Synced ${r.syncedIds.length} of ${pending.length} visit(s) to Firestore. ${r.failures.length} could not be sent — they stay on this phone and will retry.`
+        : `Synced ${r.syncedIds.length} visit(s) to Firestore.`;
+    }
+  } catch (_) {
+    $('sync-status').textContent = 'Sync failed — your visits are safe on this phone and will retry.';
+  } finally {
+    btn.disabled = false;
+    renderCentre();
+  }
 });
 
 $('referral-btn').addEventListener('click', async () => {

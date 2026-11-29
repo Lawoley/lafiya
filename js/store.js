@@ -2,10 +2,11 @@
 //
 // Visits are written to the handset first (localStorage) and never wait for
 // a network. Each record carries a `synced` flag: the Centre screen's sync
-// queue is exactly the set of unsynced visits. In the shipped build the
-// sync target is Firestore (local-first cache, syncs in range); until the
-// Firebase project is wired, markSynced() is exercised in preview mode and
-// labelled as such in the UI.
+// queue is exactly the set of unsynced visits. The sync target is
+// Firestore (js/ai/firestore-sync.js): the Centre screen marks a visit
+// synced only after Firestore confirms its write. Until the Firebase
+// project is configured, the Centre screen exercises markSynced() in a
+// clearly labelled preview mode.
 
 const KEY = 'lafiya.visits.v1';
 

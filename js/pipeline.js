@@ -97,7 +97,9 @@ export async function structureVisit(rawText) {
     const merged = mergeModelStructure(model, parsed);
     structured = merged.structured;
     corrections = merged.corrections;
-    servedBy = result.servedBy; // 'on-device'
+    // Badge honestly: if the model's output was unusable, the
+    // deterministic parse did the work — that is 'local-rules', not Nano.
+    servedBy = model ? result.servedBy : 'local-rules';
   } catch (_) {
     corrections = ['On-device model unavailable — deterministic checker structured this note alone.'];
   }

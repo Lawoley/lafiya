@@ -36,13 +36,13 @@ invoked — not as a fallback, not ever.
 
 | # | Feature | Mode | Where it runs | Why (one sentence) | Status |
 |---|---|---|---|---|---|
-| 1 | Visit-note structuring — spoken/typed words → structured record | **On-device only** | Gemini Nano (Chrome built-in AI) proposes the structure as JSON; a deterministic on-device checker verifies it field by field | The note contains identifiable patient details, so it never leaves the phone — and it must work with zero signal | Built; Nano leg activates automatically where Chrome provides the model, checker alone otherwise |
+| 1 | Visit-note structuring — spoken/typed words → structured record | **On-device only** | Gemini Nano, called through Firebase AI Logic's on-device hybrid mode, proposes the structure as JSON; a deterministic on-device checker verifies it field by field | The note contains identifiable patient details, so it never leaves the phone — and it must work with zero signal | Built; the Nano leg runs through the SDK and activates where Chrome provides the model, checker alone otherwise |
 | 2 | Danger-sign check — protocol flags with the action ("refer today") | **On-device only** | Deterministic IMCI-style protocol rules + a live cue scan during dictation | A safety check that waits for a network is not a safety check | Built |
 | 3 | "Explain it simply" — care instructions in plain words for the mother | **Prefer-on-device, cloud fallback** | Nano first; cloud Gemini via Firebase AI Logic when the local model is unavailable; deterministic simplifier as final fallback | It is needed in the home (offline) and at the centre (online) — this feature visibly demonstrates hybrid fallback | Built; cloud leg live once the Firebase project is configured |
 | 4 | Guideline Q&A — ask the CHEW protocol a question | **On-device**, against a knowledge pack prepared in the **cloud** | Pack bundled on the phone; Nano phrases the answer from the pack extract | The knowledge is prepared where the bandwidth is, and used where there is none | Built (pack v1 bundled; regenerating the pack from official documents via the cloud model is the production pipeline) |
 | 5 | Referral letter — one tap turns a visit into a formal letter | **Cloud only** | Cloud Gemini via Firebase AI Logic | Long-form, formal generation needing full context — and it only ever happens in range, at the centre | Built; until the project is configured it produces a clearly badged local preview draft |
 | 6 | Weekly caseload summary — the supervisor's report | **Cloud only** | Cloud Gemini via Firebase AI Logic | Aggregating a week of visits is long-context heavy work; no reason for it to run on a handset | Built; preview draft until configured |
-| 7 | Sync & storage | — | Local-first store on the handset; **Firestore** is the sync target; **App Check** initialised with the project | Notes captured offline appear at the centre without re-typing | Local store built; Firestore/App Check wire in with the project config |
+| 7 | Sync & storage | — | Local-first store on the handset; **Firestore** is the sync target; **App Check** initialised with the project | Notes captured offline appear at the centre without re-typing | Local store built; with the project configured, sync writes visits to Firestore (a visit is marked synced only after Firestore confirms its write) and App Check initialises from the config's site key |
 
 The structuring design is deliberate: **the model proposes, the checker
 disposes — and shows its work.** The verifier unions the symptoms (a
@@ -83,16 +83,22 @@ node test/run-tests.mjs
    same goes for App Check debug tokens and any `.env` file. There are no
    keys or tokens anywhere in this repository.
 3. With a config present, the gateway initialises the Firebase AI Logic
-   SDK (with App Check) automatically: cloud features call the real cloud
-   model, sync targets Firestore, and the UI badges switch from "preview
-   draft" to "Cloud · Firebase AI Logic". No feature code changes.
+   SDK automatically: cloud features call the real cloud model, on-device
+   features run in the SDK's on-device-only hybrid mode, sync writes
+   visits to Firestore, and the UI badges switch from "preview draft" to
+   "Cloud · Firebase AI Logic". For App Check, register the web app in
+   the console (reCAPTCHA v3) and put its site key in the config as
+   `appCheckSiteKey`; for local testing only, a registered debug token
+   may be added as `appCheckDebugToken` — it is a secret and must never
+   be committed. No feature code changes.
 
 ## Versions
 
 Two complete versions of this experience were built and scored against
-the contest rubric before this one was chosen — see `../versions.md` in
-the project folder (V1 "Clinic" is kept, fully working, under
-`../variants/`).
+the contest rubric before this one was chosen: this build ("Field") won
+on the strength of its model-first, checker-verified structuring and its
+live flagging during dictation. This repository contains the chosen
+build.
 
 ## Licence
 

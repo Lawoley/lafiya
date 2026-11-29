@@ -1,7 +1,7 @@
 // Lafiya service worker — the app shell is cached so the PWA installs and
 // opens fully offline. Visit data never passes through here; it lives in
 // localStorage on the handset.
-const CACHE = 'lafiya-shell-v1';
+const CACHE = 'lafiya-shell-v2';
 const SHELL = [
   '.',
   'index.html',
@@ -19,6 +19,7 @@ const SHELL = [
   'js/ai/router.js',
   'js/ai/ondevice.js',
   'js/ai/firebase-ai.js',
+  'js/ai/firestore-sync.js',
 ];
 
 self.addEventListener('install', (event) => {
