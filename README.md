@@ -87,7 +87,7 @@ node test/run-tests.mjs
    features run in the SDK's on-device-only hybrid mode, sync writes
    visits to Firestore, and the UI badges switch from "preview draft" to
    "Cloud · Firebase AI Logic". For App Check, register the web app in
-   the console (reCAPTCHA v3) and put its site key in the config as
+   the console (Fraud Defense / reCAPTCHA Enterprise) and put its site key in the config as
    `appCheckSiteKey`; for local testing only, a registered debug token
    may be added as `appCheckDebugToken` — it is a secret and must never
    be committed. No feature code changes.

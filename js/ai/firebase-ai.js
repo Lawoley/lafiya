@@ -26,9 +26,12 @@
 // and cloud — with no rework.
 //
 // App Check: initialised alongside the app (a contest requirement) when
-// the config carries a reCAPTCHA v3 site key. A debug token may also be
-// supplied via the config for local testing (appCheckDebugToken); debug
-// tokens are secrets and live only in the never-committed config file.
+// the config carries a Fraud Defense (reCAPTCHA Enterprise) site key.
+// reCAPTCHA Classic v3 is deprecated in the Firebase console and cannot
+// be registered; the Enterprise provider is its score-based successor.
+// A debug token may also be supplied via the config for local testing
+// (appCheckDebugToken); debug tokens are secrets and live only in the
+// never-committed config file.
 // App Check state is reported by getAIStatus() and failures are logged,
 // never swallowed silently.
 
@@ -37,7 +40,7 @@ import { detectOnDeviceAI } from './ondevice.js';
 
 const SDK_VERSION = '12.5.0';
 const SDK_BASE = `https://www.gstatic.com/firebasejs/${SDK_VERSION}`;
-const CLOUD_MODEL = 'gemini-2.5-flash';
+const CLOUD_MODEL = 'gemini-3.8-flash';
 
 const SYSTEM_PROMPT =
   'You are the on-device assistant inside Lafiya, a visit companion for a trained Community Health Extension Worker in rural Nigeria. ' +
@@ -81,7 +84,7 @@ async function initialiseFirebase() {
     const checkMod = await import(/* @vite-ignore */ `${SDK_BASE}/firebase-app-check.js`);
     if (config.appCheckSiteKey) {
       checkMod.initializeAppCheck(app, {
-        provider: new checkMod.ReCaptchaV3Provider(config.appCheckSiteKey),
+        provider: new checkMod.ReCaptchaEnterpriseProvider(config.appCheckSiteKey),
         isTokenAutoRefreshEnabled: true,
       });
       appCheckState = 'initialised';
@@ -89,7 +92,7 @@ async function initialiseFirebase() {
       appCheckState = 'no-site-key';
       console.warn(
         'Lafiya: App Check NOT initialised — firebase-config.js has no appCheckSiteKey. ' +
-        'Add the reCAPTCHA v3 site key from the Firebase console (App Check → Apps). ' +
+        'Add the Fraud Defense (reCAPTCHA Enterprise) site key from the Firebase console (App Check → Apps). ' +
         'A debug token alone cannot initialise App Check on web.'
       );
     }

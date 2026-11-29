@@ -16,9 +16,10 @@ export default {
   authDomain: 'YOUR_PROJECT.firebaseapp.com',
   projectId: 'YOUR_PROJECT_ID',
   appId: 'YOUR_APP_ID',
-  // reCAPTCHA v3 site key for App Check (public site key). REQUIRED for
-  // App Check to initialise: register the web app under App Check in the
-  // console and paste the site key here.
+  // Fraud Defense (reCAPTCHA Enterprise) site key for App Check (public
+  // site key). REQUIRED for App Check to initialise: register the web app
+  // under App Check in the console and paste the site key here.
+  // (reCAPTCHA Classic v3 is deprecated and cannot be registered.)
   appCheckSiteKey: '',
   // Optional, LOCAL TESTING ONLY: an App Check debug token registered in
   // the Firebase console (App Check → Apps → debug tokens). This is a
