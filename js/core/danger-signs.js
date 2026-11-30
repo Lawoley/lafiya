@@ -106,7 +106,10 @@ export function evaluateDangerSigns(structured) {
   }
 
   // --- Ear ---
-  if (has(structured, 'ear_pain') && !flags.length) {
+  // Fires on its own merits: ear discharge in a febrile infant is an
+  // independent review item (mastoid risk), not noise to be suppressed
+  // because another flag already stands.
+  if (has(structured, 'ear_pain')) {
     amber('ear', 'Ear pain or discharge', 'Review at the centre; check for mastoid swelling behind the ear.', 'Ear pain or discharge recorded.');
   }
 
@@ -172,8 +175,7 @@ export function evaluateDangerSigns(structured) {
   if (has(structured, 'coughing_blood')) {
     red('coughing_blood', 'Coughing up blood', 'Refer today. Coughing blood needs same-day assessment at the centre.', 'Coughing blood or blood-stained phlegm was recorded.');
   }
-  const noseBleedLong = structured.durationDays == null || structured.durationDays >= 7
-    || /\bagain\b|\bkeeps\b|\brecurr\w*/.test(String(structured.raw || '').toLowerCase());
+  const noseBleedLong = structured.durationDays == null || structured.durationDays >= 7;
   if (has(structured, 'blood_in_mucus') || (has(structured, 'nosebleed') && noseBleedLong)) {
     amber('nasal_blood', 'Blood in the mucus / nose bleeding', 'Review at the centre: ask how long, check inside the nose, ask about injury, medicines and other bleeding.', 'Blood-stained mucus or nose bleeding was recorded.');
   }
@@ -186,7 +188,11 @@ export function evaluateDangerSigns(structured) {
   }
 
   // --- Skin that persists ---
-  if ((has(structured, 'sores') || has(structured, 'wound')) && !flags.some((f) => f.level === 'red')) {
+  // Fires on its own merits, like the ear rule: a red flag elsewhere
+  // gets the patient referred, but the sores still need their own
+  // cleaning/dressing advice on the record — suppressing the amber
+  // because a red stands loses that.
+  if (has(structured, 'sores') || has(structured, 'wound')) {
     amber('skin_sores', 'Sores / wound', 'Review at the centre: clean and dress it, and check for spreading redness, pain or fever.', 'Sores or a wound were recorded.');
   } else if (has(structured, 'rash') && structured.durationDays != null && structured.durationDays >= 7) {
     amber('rash_long', 'Rash lasting a week or more', 'Review at the centre: ask about itching, pain, fever and new soaps or medicines.', 'A rash lasting seven days or more was recorded.');
