@@ -264,6 +264,11 @@ function extractName(text) {
   // "baby girl/boy called X"
   m = text.match(/called\s+([A-Z][a-zA-Z'-]+)/i);
   if (m) return m[1];
+  // "Mr Ade", "Mrs Bello", "Dr Sade" — a title plus a capitalised name,
+  // wherever it sits in the note (dictated notes often end with it:
+  // "... vomiting since last week, Mr Ade, 75 years old").
+  m = text.match(/\b(?:Mr|Mrs|Miss|Ms|Dr|Alhaji|Alhaja|Chief|Pastor)\.?\s+([A-Z][a-zA-Z'-]+)/);
+  if (m) return m[1];
   return null;
 }
 
@@ -280,6 +285,8 @@ function extractDuration(lower) {
   });
   let m = lower.match(/\bsince yesterday\b/);
   if (m) return done('since yesterday', 1, m);
+  m = lower.match(/\bsince last (week|month)\b/);
+  if (m) return done(`since last ${m[1]}`, m[1] === 'week' ? 7 : 30, m);
   m = lower.match(/\bsince (monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/);
   if (m) return done(`since ${m[1]}`, null, m);
   m = lower.match(/\bsince (last night|this morning)\b/);
@@ -360,6 +367,15 @@ const FILLER = new Set([
   'over', 'about', 'past', 'back', 'home', 'there', 'here', 'then',
   'than', 'too', 'much', 'many', 'some', 'any', 'per', 'currently',
 ]);
+// Ordinary wellness / status words. A clause that says only this ("drinking
+// well", "sleeping fine", "playing again") is understood — it records a
+// patient doing fine, not an unmapped symptom. Kept deliberately small and
+// clearly benign: the fail-safe must err towards flagging, never clearing.
+const BENIGN = new Set([
+  'drinking', 'eating', 'sleeping', 'playing', 'walking', 'sitting',
+  'talking', 'smiling', 'active', 'fine', 'normal', 'good', 'better',
+  'improving', 'stable', 'strong', 'awake', 'alert',
+]);
 // Body words: their presence in an otherwise-unmapped clause means the
 // note was describing a body problem we failed to map.
 const BODY_WORDS = new Set([
@@ -382,9 +398,9 @@ function clauseUnderstood(clause, ctx) {
   for (const cue of ACTION_CUES) {
     if (cue.patterns.some((p) => anyMatch(clause, p))) return true;
   }
-  // Nothing left but filler / numbers / time words.
+  // Nothing left but filler / numbers / time words / benign status words.
   const words = clause.toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);
-  return words.every((w) => FILLER.has(w) || wordToNumber(w) != null);
+  return words.every((w) => FILLER.has(w) || BENIGN.has(w) || wordToNumber(w) != null);
 }
 
 function findUnmapped(raw, ctx) {
@@ -393,9 +409,12 @@ function findUnmapped(raw, ctx) {
     const clause = part.trim();
     if (!clause || clauseUnderstood(clause, ctx)) continue;
     const words = clause.toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);
-    const content = words.filter((w) => !FILLER.has(w) && wordToNumber(w) == null);
+    const content = words.filter((w) => !FILLER.has(w) && !BENIGN.has(w) && wordToNumber(w) == null);
     const hasBodyWord = content.some((w) => BODY_WORDS.has(w));
-    if (hasBodyWord || content.length >= 2) {
+    // Even ONE unknown content word is enough: a lone word like "cancer"
+    // or a dictation error like "committing" is health content we failed
+    // to map, and the note must never be all-cleared over it.
+    if (hasBodyWord || content.length >= 1) {
       // Show the clause back, trimmed of leading filler ("her left ...").
       const shown = words.filter((w, i) => i > 0 || !FILLER.has(w)).join(' ');
       unmapped.push(shown || clause.toLowerCase());
