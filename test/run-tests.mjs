@@ -98,4 +98,25 @@ await okAsync('on-device-only never calls cloud', async () => {
   assert.equal(cloudCalls, 0);
 });
 
+console.log('Router — bounded waits (a hang degrades exactly like a failure)');
+const hang = () => new Promise(() => {});
+await okAsync('a hanging cloud call falls back to the labelled preview draft', async () => {
+  const router = createRouter({ cloud: hang, previewDraft: () => 'draft', cloudTimeoutMs: 25 });
+  const r = await router.generate({ feature: 'x', mode: MODES.CLOUD_ONLY, prompt: 'p' });
+  assert.equal(r.servedBy, 'cloud-preview');
+  assert.equal(r.text, 'draft');
+});
+await okAsync('a hanging on-device call in prefer mode falls back to the cloud', async () => {
+  const router = createRouter({ onDevice: hang, cloud: async () => 'cloud text', onDeviceTimeoutMs: 25 });
+  const r = await router.generate({ feature: 'x', mode: MODES.PREFER_ON_DEVICE, prompt: 'p' });
+  assert.equal(r.servedBy, 'cloud');
+  assert.equal(r.text, 'cloud text');
+});
+await okAsync('a hanging on-device-only call falls back to the deterministic engine', async () => {
+  const router = createRouter({ onDevice: hang, onDeviceTimeoutMs: 25 });
+  const r = await router.generate({ feature: 'x', mode: MODES.ON_DEVICE_ONLY, prompt: 'p', localFallback: () => 'rules text' });
+  assert.equal(r.servedBy, 'local-rules');
+  assert.equal(r.text, 'rules text');
+});
+
 console.log(`\nAll ${passed} tests passed.`);

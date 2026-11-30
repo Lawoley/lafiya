@@ -49,6 +49,7 @@ textarea:focus, input:focus, select:focus { outline: 4px solid var(--amber-bg); 
 }
 .btn-primary { background: var(--green); color: #fff; }
 .btn-primary:disabled { background: #777; border-color: #555; }
+.btn:disabled { background: #777; color: #fff; border-color: #555; cursor: wait; }
 .btn-big { width: 100%; min-height: 60px; font-size: 19px; margin-top: 16px; }
 .btn-ghost { background: #fff; }
 .row { display: flex; } .gap { gap: 10px; margin-top: 10px; }
@@ -105,3 +106,12 @@ textarea:focus, input:focus, select:focus { outline: 4px solid var(--amber-bg); 
 .saved-box { border: 3px solid var(--green); background: #e4f5e9; border-radius: 8px; padding: 20px 16px; text-align: center; margin-top: 16px; }
 .saved-big { font-size: 22px; font-weight: 800; margin: 0 0 6px; }
 .disclaimer { max-width: 760px; margin: 0 auto; padding: 0 16px 24px; font-size: 14px; }
+
+/* Print: a referral letter is carried on paper in this workflow. When a
+   draft is on screen, print just the paperwork — no nav, no buttons. */
+@media print {
+  .topbar, .segmented, .offline-banner, .btn, .disclaimer, .steps, .hint { display: none !important; }
+  main { max-width: none; padding: 0; }
+  .panel, .visit-card, .flag { border-width: 2px; break-inside: avoid; }
+  .draft { background: #fff; border: 0; font-size: 13px; }
+}

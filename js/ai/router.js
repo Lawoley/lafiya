@@ -15,6 +15,13 @@
 // browser gateway (firebase-ai.js) wires in the real ones. No transport in
 // this file talks to any model API directly — the only model path in the
 // product is the Firebase AI Logic gateway that supplies the transports.
+//
+// Bounded waits: a transport that hangs is treated exactly like a
+// transport that fails. The cloud leg stalled past 120s in live testing
+// on 29 Nov 2026; a health worker at a centre with weak signal must never
+// watch a dead spinner. Every call races a timeout (defaults: 30s cloud,
+// 20s on-device) and then degrades along the same honest path as an
+// error — preview draft, cloud fallback, or the deterministic engines.
 
 export const MODES = Object.freeze({
   ON_DEVICE_ONLY: 'on-device-only',
@@ -29,6 +36,25 @@ export class InferenceUnavailableError extends Error {
   }
 }
 
+export class InferenceTimeoutError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'InferenceTimeoutError';
+  }
+}
+
+/** Race a transport call against a bounded wait. Rejects with
+ *  InferenceTimeoutError when the wait expires; the underlying call is
+ *  abandoned (its late result is discarded by the router). */
+function withTimeout(promise, ms, label) {
+  if (!ms || ms <= 0) return promise;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new InferenceTimeoutError(`${label} did not answer within ${ms}ms.`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /**
  * @param {object} transports
  * @param {(prompt: string, opts: object) => Promise<string>} [transports.onDevice]
@@ -40,14 +66,24 @@ export class InferenceUnavailableError extends Error {
  *        Local template draft used ONLY when the cloud is not yet wired
  *        (no Firebase project configured). Results are always labelled
  *        servedBy 'cloud-preview' so the UI can badge them honestly.
+ * @param {number} [transports.cloudTimeoutMs] bounded wait for a cloud
+ *        call before it is treated as failed (default 30000).
+ * @param {number} [transports.onDeviceTimeoutMs] bounded wait for an
+ *        on-device call before it is treated as failed (default 20000).
  */
 export function createRouter(transports = {}) {
-  const { onDevice = null, cloud = null, previewDraft = null } = transports;
+  const {
+    onDevice = null,
+    cloud = null,
+    previewDraft = null,
+    cloudTimeoutMs = 30000,
+    onDeviceTimeoutMs = 20000,
+  } = transports;
 
   async function runCloud(prompt, opts) {
     if (cloud) {
       try {
-        const text = await cloud(prompt, opts);
+        const text = await withTimeout(Promise.resolve().then(() => cloud(prompt, opts)), cloudTimeoutMs, 'Cloud inference');
         return { text, servedBy: 'cloud' };
       } catch (err) {
         // Cloud path exists but could not serve (project not yet wired,
@@ -83,7 +119,7 @@ export function createRouter(transports = {}) {
     if (mode === MODES.ON_DEVICE_ONLY) {
       if (onDevice) {
         try {
-          const text = await onDevice(prompt, opts);
+          const text = await withTimeout(Promise.resolve().then(() => onDevice(prompt, opts)), onDeviceTimeoutMs, 'On-device inference');
           return { text, servedBy: 'on-device', mode, feature };
         } catch (_) {
           /* fall through to the deterministic on-device fallback */
@@ -100,7 +136,7 @@ export function createRouter(transports = {}) {
     if (mode === MODES.PREFER_ON_DEVICE) {
       if (onDevice) {
         try {
-          const text = await onDevice(prompt, opts);
+          const text = await withTimeout(Promise.resolve().then(() => onDevice(prompt, opts)), onDeviceTimeoutMs, 'On-device inference');
           return { text, servedBy: 'on-device', mode, feature };
         } catch (_) {
           /* fall through to cloud */

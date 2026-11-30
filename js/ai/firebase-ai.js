@@ -148,12 +148,18 @@ export async function generateOnDevice(prompt) {
   return result.response.text();
 }
 
-/** Build the app-wide router wired to the real transports. */
+/** Build the app-wide router wired to the real transports.
+ *  Bounded waits are set here: a cloud call that has not answered in
+ *  30s, or an on-device call in 20s, is treated as failed and the router
+ *  degrades honestly (the live cloud leg stalled past 120s in testing
+ *  on 29 Nov 2026 — a dead wait is the one outcome the product refuses). */
 export function createLafiyaAI({ previewDraft } = {}) {
   return createRouter({
     onDevice: generateOnDevice,
     cloud: generateCloud,
     previewDraft: previewDraft || null,
+    cloudTimeoutMs: 30000,
+    onDeviceTimeoutMs: 20000,
   });
 }
 

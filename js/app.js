@@ -30,6 +30,17 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/** Run an AI action with the button visibly busy and un-tappable, so a
+ *  slow answer (the cloud leg can take seconds, and is bounded at 30s by
+ *  the router) never looks like a dead screen or invites a second tap. */
+async function withBusy(btn, busyLabel, fn) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = busyLabel;
+  try { return await fn(); }
+  finally { btn.disabled = false; btn.textContent = label; }
+}
+
 // ---------- navigation ----------
 function goto(name) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === `screen-${name}`));
@@ -208,20 +219,39 @@ $('save-btn').addEventListener('click', () => {
 $('qa-btn').addEventListener('click', async () => {
   const q = $('qa-input').value.trim();
   if (!q) return;
-  const r = await answerGuideline(q);
-  $('qa-result').hidden = false;
-  $('qa-text').textContent = r.text;
-  setBadge($('qa-badge'), r.servedBy);
-  $('qa-sources').textContent = r.sources.length ? `From the on-device pack: ${r.sources.join(' · ')}` : '';
+  await withBusy($('qa-btn'), 'ASKING…', async () => {
+    try {
+      const r = await answerGuideline(q);
+      $('qa-result').hidden = false;
+      $('qa-badge').hidden = false;
+      $('qa-text').textContent = r.text;
+      setBadge($('qa-badge'), r.servedBy);
+      $('qa-sources').textContent = r.sources.length ? `From the on-device pack: ${r.sources.join(' · ')}` : '';
+    } catch (_) {
+      $('qa-result').hidden = false;
+      $('qa-badge').hidden = true;
+      $('qa-text').textContent = 'The guideline could not answer just now. The pack lives on this phone — try the question again.';
+      $('qa-sources').textContent = '';
+    }
+  });
 });
 
 $('explain-btn').addEventListener('click', async () => {
   const t = $('explain-input').value.trim();
   if (!t) return;
-  const r = await explainSimply(t);
-  $('explain-result').hidden = false;
-  $('explain-text').textContent = r.text;
-  setBadge($('explain-badge'), r.servedBy);
+  await withBusy($('explain-btn'), 'WORKING…', async () => {
+    try {
+      const r = await explainSimply(t);
+      $('explain-result').hidden = false;
+      $('explain-badge').hidden = false;
+      $('explain-text').textContent = r.text;
+      setBadge($('explain-badge'), r.servedBy);
+    } catch (_) {
+      $('explain-result').hidden = false;
+      $('explain-badge').hidden = true;
+      $('explain-text').textContent = 'This could not be simplified just now. Read the instruction above to the mother as it stands, and try again later.';
+    }
+  });
 });
 
 // ---------- centre ----------
@@ -265,19 +295,37 @@ $('sync-btn').addEventListener('click', async () => {
 $('referral-btn').addEventListener('click', async () => {
   const visit = listVisits().find((v) => v.id === $('referral-select').value);
   if (!visit) return;
-  const r = await draftReferralLetter(visit);
-  $('referral-result').hidden = false;
-  $('referral-text').textContent = r.text;
-  setBadge($('referral-badge'), r.servedBy);
+  await withBusy($('referral-btn'), 'DRAFTING…', async () => {
+    try {
+      const r = await draftReferralLetter(visit);
+      $('referral-result').hidden = false;
+      $('referral-badge').hidden = false;
+      $('referral-text').textContent = r.text;
+      setBadge($('referral-badge'), r.servedBy);
+    } catch (_) {
+      $('referral-result').hidden = false;
+      $('referral-badge').hidden = true;
+      $('referral-text').textContent = 'The letter could not be drafted just now. The visit itself is safe on this phone — try again when the signal is stronger.';
+    }
+  });
 });
 
 $('weekly-btn').addEventListener('click', async () => {
   const visits = listVisits();
   if (!visits.length) return;
-  const r = await draftWeeklySummary(visits);
-  $('weekly-result').hidden = false;
-  $('weekly-text').textContent = r.text;
-  setBadge($('weekly-badge'), r.servedBy);
+  await withBusy($('weekly-btn'), 'DRAFTING…', async () => {
+    try {
+      const r = await draftWeeklySummary(visits);
+      $('weekly-result').hidden = false;
+      $('weekly-badge').hidden = false;
+      $('weekly-text').textContent = r.text;
+      setBadge($('weekly-badge'), r.servedBy);
+    } catch (_) {
+      $('weekly-result').hidden = false;
+      $('weekly-badge').hidden = true;
+      $('weekly-text').textContent = 'The summary could not be drafted just now. Every visit is safe on this phone — try again when the signal is stronger.';
+    }
+  });
 });
 
 // ---------- boot ----------
