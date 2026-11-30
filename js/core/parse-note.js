@@ -6,6 +6,21 @@
 // guaranteed-offline structuring path: it runs identically in a village
 // compound with zero signal, which is exactly where Lafiya is used.
 //
+// REBUILD NOTE (30 Nov 2026): the first version of this parser was fitted to
+// the demo script — it read the FIRST "N years" it met as the age (so a
+// duration like "for two weeks" became the age of a 5-year-old), and its
+// symptom vocabulary covered only the demo illnesses (so a genital rash was
+// recorded as nothing and the app printed the all-clear). This version is
+// built differently:
+//   - extraction is ORDER-INDEPENDENT and span-based: duration phrases are
+//     found and masked out before age is read, so the two can never be
+//     confused, wherever they appear in the note;
+//   - the symptom lexicon is grouped by body system and uses the plain
+//     words a CHEW actually says, with the body location recorded;
+//   - anything health-like that cannot be mapped is reported back as
+//     `unmapped` — the caller must never treat an unmapped note as an
+//     all-clear (see the fail-safe rule in danger-signs.js).
+//
 // Pure and importable from Node for testing.
 
 const NUMBER_WORDS = {
@@ -22,33 +37,70 @@ function wordToNumber(token) {
   return Object.prototype.hasOwnProperty.call(NUMBER_WORDS, t) ? NUMBER_WORDS[t] : null;
 }
 
-// Symptom / finding cues. Each cue: stable id, display label, regex patterns.
+// ---------------------------------------------------------------------------
+// Symptom lexicon, grouped by body system. Each cue: stable id, display
+// label, regex patterns in the plain words a CHEW would say. `located: true`
+// means a body location found near the match is recorded with the symptom.
+// ---------------------------------------------------------------------------
 export const SYMPTOM_CUES = [
+  // --- General / IMCI danger-sign set (original cues, kept stable) ---
   { id: 'fever', label: 'Fever', patterns: [/\bfever\b/, /\bhot body\b/, /\bhigh temperature\b/, /\btemperature\b/] },
   { id: 'cough', label: 'Cough', patterns: [/\bcough/] },
-  { id: 'fast_breathing', label: 'Fast breathing', patterns: [/breathing (fast|quickly|rapidly)/, /\bfast breathing\b/, /\bbreathless\b/, /\bpanting\b/, /\bshort of breath\b/] },
+  { id: 'fast_breathing', label: 'Fast breathing', patterns: [/breathing (fast|quickly|rapidly)/, /\bfast breathing\b/, /\bbreathless\b/, /\bpanting\b/, /\bshort of breath\b/, /\bdifficulty breathing\b/, /\btrouble breathing\b/] },
   { id: 'chest_indrawing', label: 'Chest indrawing', patterns: [/chest (pulling|drawing|sucking) in/, /\bindrawing\b/, /\bribs showing\b/] },
-  { id: 'not_eating', label: 'Not eating / not drinking', patterns: [/not eating/, /won'?t eat/, /refus\w+ (food|to eat|feeds?)/, /not drinking/, /won'?t drink/, /not breastfeeding/, /can'?t (eat|drink|breastfeed)/, /unable to (eat|drink)/, /no appetite/] },
+  { id: 'not_eating', label: 'Not eating / not drinking', patterns: [/not eating/, /won'?t eat/, /refus\w+ (food|to eat|feeds?)/, /not drinking/, /won'?t drink/, /not breastfeeding/, /can'?t (eat|drink|breastfeed)/, /unable to (eat|drink)/, /no appetite/, /lost (her |his )?appetite/] },
   { id: 'vomiting', label: 'Vomiting', patterns: [/\bvomit/] },
   { id: 'vomiting_everything', label: 'Vomits everything', patterns: [/vomit\w* everything/, /vomit\w* all/, /can'?t keep (anything|food|fluids?) down/] },
-  { id: 'diarrhoea', label: 'Diarrhoea', patterns: [/diarrh/, /\bwatery stool/, /\bfrequent stool/, /\bloose stool/] },
+  { id: 'diarrhoea', label: 'Diarrhoea', patterns: [/diarrh/, /\bwatery stool/, /\bfrequent stool/, /\bloose stool/, /\brunny stool/] },
   { id: 'blood_in_stool', label: 'Blood in stool', patterns: [/blood\w* in (the )?stool/, /\bbloody stool/, /\bblood in (her|his|the) poo/] },
   { id: 'convulsions', label: 'Convulsions / fits', patterns: [/convuls/, /\bfits?\b/, /\bjerking\b/, /\bseizure/] },
-  { id: 'lethargic', label: 'Lethargic / very sleepy', patterns: [/letharg/, /very sleepy/, /won'?t wake/, /hard to wake/, /\bfloppy\b/, /not responding/, /\bdrowsy\b/] },
-  { id: 'unconscious', label: 'Unconscious', patterns: [/unconscious/, /\bpassed out\b/, /\bcoma\b/] },
+  { id: 'lethargic', label: 'Lethargic / very sleepy', patterns: [/letharg/, /very sleepy/, /won'?t wake/, /hard to wake/, /\bfloppy\b/, /not responding/, /\bdrowsy\b/, /\bweak and sleepy\b/] },
+  { id: 'unconscious', label: 'Unconscious', patterns: [/unconscious/, /\bpassed out\b/, /\bcoma\b/, /\bfainted\b/] },
   { id: 'sunken_eyes', label: 'Sunken eyes', patterns: [/sunken eyes/] },
-  { id: 'rash', label: 'Rash', patterns: [/\brash\b/] },
-  { id: 'stiff_neck', label: 'Stiff neck', patterns: [/stiff neck/] },
-  { id: 'headache', label: 'Severe headache', patterns: [/(severe|bad|worst) headache/, /\bheadache\b/] },
+  { id: 'stiff_neck', label: 'Stiff neck', patterns: [/stiff neck/, /neck (is )?stiff/] },
+  { id: 'headache', label: 'Severe headache', patterns: [/(severe|bad|worst) headache/, /\bheadache\b/, /\bhead (pain|ache)/] },
   { id: 'blurred_vision', label: 'Blurred vision', patterns: [/blurred vision/, /can'?t see (well|clearly)/, /\bvision (is )?(blurred|bad)/] },
-  { id: 'bleeding', label: 'Bleeding', patterns: [/\bbleeding\b/, /\blosing blood\b/] },
+  { id: 'bleeding', label: 'Bleeding', patterns: [/\bbleeding\b/, /\blosing blood\b/, /\bblood (coming|flowing|oozing)/], located: true },
   { id: 'baby_not_moving', label: 'Baby not moving (pregnancy)', patterns: [/baby (is )?not moving/, /baby stopped moving/, /no (fetal|baby) movement/, /reduced (fetal|baby) movement/] },
   { id: 'swollen_feet', label: 'Swollen feet / face', patterns: [/swollen (feet|face|hands|ankles)/, /\boedema\b/, /\bedema\b/] },
-  { id: 'wasting', label: 'Visible wasting', patterns: [/\bwasting\b/, /very thin/, /\bmalnourished\b/, /\bunderweight\b/] },
-  { id: 'ear_pain', label: 'Ear pain / discharge', patterns: [/ear (pain|ache|discharge)/, /pus from (the )?ear/] },
+  { id: 'wasting', label: 'Visible wasting', patterns: [/\bwasting\b/, /very thin/, /\bmalnourished\b/, /\bunderweight\b/, /\bweight loss\b/] },
+  { id: 'ear_pain', label: 'Ear pain / discharge', patterns: [/ear (pain|ache|discharge)/, /pus from (the )?ear/, /\bearache\b/] },
   { id: 'lactation', label: 'Milk discharge (lactation)', patterns: [/\blactat\w*/, /\bgalactorrh/, /milk (discharge|leaking|leaks|coming|flowing)/, /(milk|discharge) from (the |her )?breasts?/, /breasts? (are |is )?(leaking|dripping)/, /\bnipple discharge\b/] },
-  { id: 'abdominal_pain', label: 'Abdominal pain', patterns: [/(stomach|abdominal|belly) (pain|ache)/, /\btummy pain\b/] },
-  { id: 'malaria_positive', label: 'Malaria test positive', patterns: [/malaria test (is )?positive/, /\brdt (is )?positive/, /\bmp (is )?positive/] },
+  { id: 'abdominal_pain', label: 'Abdominal pain', patterns: [/(stomach|abdominal|belly|tummy) (pain|ache)/, /\btummy pain\b/] },
+  { id: 'malaria_positive', label: 'Malaria test positive', patterns: [/malaria test (is )?positive/, /\brdt (is )?positive/, /\bmp (is )?positive/, /\bpositive malaria\b/] },
+  { id: 'generally_unwell', label: 'Generally unwell', patterns: [/\bfeeling (sick|ill|unwell|bad)\b/, /\bis (sick|ill|unwell)\b/, /\bbeen (sick|ill|unwell)\b/, /\bsick\b/, /\bunwell\b/] },
+
+  // --- Skin ---
+  { id: 'rash', label: 'Rash', patterns: [/\brash\b/, /\brashes\b/], located: true },
+  { id: 'bumps', label: 'Bumps / lumps', patterns: [/\bbumps?\b/, /\blumps?\b/, /\bspots?\b/, /\bpimples?\b/, /\bboils?\b/], located: true },
+  { id: 'sores', label: 'Sores / ulcers', patterns: [/\bsores?\b(?! throat)/, /\bulcers?\b/], located: true },
+  { id: 'itching', label: 'Itching', patterns: [/\bitch\w*/, /\bscratching\b/], located: true },
+  { id: 'swelling', label: 'Swelling', patterns: [/\bswelling\b/, /\bswollen\b/], located: true },
+  { id: 'wound', label: 'Wound / injury', patterns: [/\bwounds?\b/, /\bcuts?\b/, /\binjur\w*/, /\bburns?\b/, /\bscrape\b/], located: true },
+
+  // --- Genital / urinary ---
+  { id: 'genital_issue', label: 'Genital rash / sores', patterns: [
+    /(rash|bumps?|sores?|spots?|itching|swelling|redness|lumps?|ulcers?)[^,;.]{0,24}(penis|vagina|genitals?|private parts?|groin|scrotum|vulva)/,
+    /(penis|vagina|genitals?|private parts?|groin|scrotum|vulva)[^,;.]{0,24}(rash|bumps?|sores?|spots?|itching|swelling|red|pain|ulcers?)/,
+    /\bgenital (rash|sores?|ulcers?|warts?)\b/,
+  ] },
+  { id: 'genital_discharge', label: 'Genital discharge', patterns: [/(vaginal|penile|urethral) discharge/, /discharge from (the )?(penis|vagina|private parts?)/, /\bwhite discharge\b/] },
+  { id: 'dysuria', label: 'Pain passing urine', patterns: [/pain(ful)? (passing|when passing) urine/, /pain (when|while) (urinating|peeing)/, /burning (when|while) (urinating|passing urine|peeing)/, /difficult(y)? (passing urine|urinating)/, /can'?t (pass urine|urinate|pee)/, /\bdysuria\b/] },
+  { id: 'blood_in_urine', label: 'Blood in urine', patterns: [/blood\w* in (the )?urine/, /\bbloody urine\b/, /red urine/, /dark urine/] },
+
+  // --- Pain anywhere (location recorded) ---
+  { id: 'pain', label: 'Pain', patterns: [/\bpain\b/, /\bpainful\b/, /\bache\b/, /\bhurting\b/, /\bhurt\b/], located: true },
+
+  // --- Throat / chest / senses ---
+  { id: 'sore_throat', label: 'Sore throat', patterns: [/sore throat/, /throat (pain|hurts)/] },
+  { id: 'cold', label: 'Cold / catarrh', patterns: [/runny nose/, /\bcatarrh\b/, /\bsneezing\b/, /blocked nose/] },
+  { id: 'dizziness', label: 'Dizziness', patterns: [/\bdizz\w*/, /\bfeeling faint\b/, /\blight[ -]?headed\b/] },
+  { id: 'weakness', label: 'Weakness', patterns: [/\bweakness\b/, /feeling weak/, /too weak/, /body (is )?weak/] },
+  { id: 'yellow_eyes', label: 'Yellow eyes', patterns: [/yellow eyes/, /eyes? (are |look )?yellow/, /\bjaundice\b/] },
+
+  // --- Bites ---
+  { id: 'snake_bite', label: 'Snake bite', patterns: [/snake ?bite/, /bitten by a snake/] },
+  { id: 'dog_bite', label: 'Dog / animal bite', patterns: [/dog ?bite/, /bitten by a dog/, /animal bite/, /bitten by an animal/] },
 ];
 
 const ACTION_CUES = [
@@ -63,11 +115,10 @@ const ACTION_CUES = [
 
 // --- Negation -------------------------------------------------------------
 // A cue only counts when it is actually asserted. Dictated notes are full of
-// negated findings ("not pregnant", "no fever", "denies vomiting", "no pain")
-// and treating those as present is a safety bug: a false "pregnant" switches
-// on the pregnancy rule set for a woman who is not pregnant. A match counts
-// as negated when a negator appears in the same clause (text since the last
-// comma / sentence break / "but") within the three words before the match.
+// negated findings ("not pregnant", "no fever", "denies vomiting") and
+// treating those as present is a safety bug. A match counts as negated when
+// a negator appears in the same clause (text since the last comma / sentence
+// break / "but") within the three words before the match.
 //
 // Careful exception: phrases that ARE symptoms in their own right start with
 // the negator itself — "not eating", "not drinking", "won't wake", "can't
@@ -103,6 +154,96 @@ function firstPositiveMatch(text, pattern, extraNegators) {
   return null;
 }
 
+/** Any match of a pattern at all (positive or negated) — used to decide
+ *  whether a clause was understood. */
+function anyMatch(text, pattern) {
+  return new RegExp(pattern.source, pattern.flags).test(text);
+}
+
+// --- Locations --------------------------------------------------------------
+// Body locations a CHEW might name. When a located symptom's clause names
+// one, it is recorded with the symptom ("Rash (genitals)").
+const LOCATIONS = [
+  [/\b(penis|vagina|genitals?|private parts?|groin|scrotum|vulva)\b/, 'genitals'],
+  [/\bbreasts?\b/, 'breast'],
+  [/\b(left|right)\s+(knee|elbow|shoulder|ankle|wrist|finger|toe|heel|leg|arm|hand|foot|eye|ear)\b/, (m) => `${m[1]} ${m[2]}`],
+  [/\bknee\b/, 'knee'],
+  [/\belbow\b/, 'elbow'],
+  [/\bshoulder\b/, 'shoulder'],
+  [/\bankle\b/, 'ankle'],
+  [/\bwrist\b/, 'wrist'],
+  [/\bfinger\b/, 'finger'],
+  [/\btoe\b/, 'toe'],
+  [/\bchest\b/, 'chest'],
+  [/\bback\b/, 'back'],
+  [/\bneck\b/, 'neck'],
+  [/\bthroat\b/, 'throat'],
+  [/\bhead\b/, 'head'],
+  [/\b(stomach|belly|abdomen|tummy)\b/, 'stomach'],
+  [/\bear\b/, 'ear'],
+  [/\beye\b/, 'eye'],
+  [/\bleg\b/, 'leg'],
+  [/\barm\b/, 'arm'],
+  [/\bhand\b/, 'hand'],
+  [/\b(foot|feet)\b/, 'foot'],
+  [/\ball over\b/, 'all over the body'],
+];
+
+function clauseAround(text, index, length) {
+  const start = Math.max(
+    text.lastIndexOf(',', index),
+    text.lastIndexOf(';', index),
+    text.lastIndexOf('.', index),
+  ) + 1;
+  let end = text.length;
+  for (const b of [',', ';', '.']) {
+    const i = text.indexOf(b, index + length);
+    if (i !== -1) end = Math.min(end, i);
+  }
+  return text.slice(start, end);
+}
+
+function detectLocation(clause, cueId) {
+  if (cueId === 'genital_issue' || cueId === 'genital_discharge') return 'genitals';
+  for (const [re, label] of LOCATIONS) {
+    const m = clause.match(re);
+    if (m) return typeof label === 'function' ? label(m) : label;
+  }
+  return null;
+}
+
+function findSymptoms(lower) {
+  const found = [];
+  const rawMatches = [];
+  for (const cue of SYMPTOM_CUES) {
+    for (const pattern of cue.patterns) {
+      const m = firstPositiveMatch(lower, pattern);
+      if (m) {
+        const clause = clauseAround(lower, m.index, m[0].length);
+        const location = cue.located || cue.id === 'genital_issue' || cue.id === 'genital_discharge'
+          ? detectLocation(clause, cue.id)
+          : null;
+        found.push({
+          id: cue.id,
+          label: location ? `${cue.label} (${location})` : cue.label,
+          location: location || undefined,
+        });
+        rawMatches.push({ id: cue.id, clause });
+        break;
+      }
+    }
+  }
+  // Dedupe: a specific pain/swelling cue in the same clause already says
+  // what the generic one would — drop the generic duplicate.
+  const specificPain = new Set(['abdominal_pain', 'ear_pain', 'headache', 'sore_throat', 'dysuria']);
+  const drop = new Set();
+  for (const rm of rawMatches) {
+    if (rm.id === 'pain' && rawMatches.some((o) => o !== rm && specificPain.has(o.id) && o.clause === rm.clause)) drop.add('pain');
+    if (rm.id === 'swelling' && rawMatches.some((o) => o !== rm && o.id === 'swollen_feet' && o.clause === rm.clause)) drop.add('swelling');
+  }
+  return found.filter((s) => !drop.has(s.id));
+}
+
 function findCues(text, cueTable) {
   const found = [];
   for (const cue of cueTable) {
@@ -126,43 +267,141 @@ function extractName(text) {
   return null;
 }
 
-function extractAge(lower) {
-  // "two years", "9 months old", "3 weeks", "5 days old"
-  const m = lower.match(/(\d+|[a-z]+)\s*(years?|yrs?|months?|weeks?|days?)\s*(old)?/);
-  if (!m) return { ageText: null, ageMonths: null };
-  const n = wordToNumber(m[1]);
-  if (n == null) return { ageText: null, ageMonths: null };
-  const unit = m[2];
+// --- Duration ---------------------------------------------------------------
+// Duration is extracted FIRST and its span masked out, so age extraction
+// can never mistake "for two weeks" for an age. This is the fix for the
+// live-test failure: "red bumps ... for two weeks, 5 years old" recorded
+// the child's age as "2 weeks".
+const UNIT_DAYS = { day: 1, days: 1, week: 7, weeks: 7, month: 30, months: 30 };
+
+function extractDuration(lower) {
+  const done = (durationText, durationDays, m) => ({
+    durationText, durationDays, span: m ? [m.index, m.index + m[0].length] : null,
+  });
+  let m = lower.match(/\bsince yesterday\b/);
+  if (m) return done('since yesterday', 1, m);
+  m = lower.match(/\bsince (monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/);
+  if (m) return done(`since ${m[1]}`, null, m);
+  m = lower.match(/\bsince (last night|this morning)\b/);
+  if (m) return done(`since ${m[1]}`, m[1] === 'last night' ? 1 : 0, m);
+  m = lower.match(/\bfor (?:the past |about |almost |over )?(\d+|[a-z]+)\s*(days?|weeks?|months?)\b/);
+  if (m) {
+    const n = wordToNumber(m[1]);
+    if (n != null) return done(`for ${n} ${m[2]}`, n * UNIT_DAYS[m[2]], m);
+  }
+  m = lower.match(/\b(\d+|[a-z]+)\s*(days?|weeks?)\s+(now|already)\b/);
+  if (m) {
+    const n = wordToNumber(m[1]);
+    if (n != null) return done(`for ${n} ${m[2]}`, n * UNIT_DAYS[m[2]], m);
+  }
+  m = lower.match(/\b(\d+|[a-z]+)\s+days?\s+ago\b/);
+  if (m) {
+    const n = wordToNumber(m[1]);
+    if (n != null) return done(`started ${n} day${n === 1 ? '' : 's'} ago`, n, m);
+  }
+  m = lower.match(/\b(last night|this morning|today)\b/);
+  if (m) return done(m[1] === 'today' ? 'today' : `since ${m[1]}`, m[1] === 'last night' ? 1 : 0, m);
+  return { durationText: null, durationDays: null, span: null };
+}
+
+function maskSpan(text, span) {
+  if (!span) return text;
+  return text.slice(0, span[0]) + ' '.repeat(span[1] - span[0]) + text.slice(span[1]);
+}
+
+// --- Age --------------------------------------------------------------------
+// Read from the duration-masked text. Explicit markers ("5 years old",
+// "aged 5") win over a bare "5 years"; a bare amount only counts in years
+// or months (a bare "two weeks" is far more likely a duration).
+function ageFromMatch(n, unit) {
+  if (n == null || unit == null) return null;
   let months = null;
   if (unit.startsWith('year') || unit.startsWith('yr')) months = n * 12;
   else if (unit.startsWith('month')) months = n;
   else if (unit.startsWith('week')) months = Math.round((n / 4.345) * 10) / 10;
   else if (unit.startsWith('day')) months = Math.round((n / 30.44) * 100) / 100;
-  return { ageText: `${n} ${unit.replace(/s$/, '')}${n === 1 ? '' : 's'}`, ageMonths: months };
+  if (months == null) return null;
+  const singular = unit.replace(/s$/, '');
+  return { ageText: `${n} ${singular}${n === 1 ? '' : 's'}`, ageMonths: months };
 }
 
-function extractDuration(lower) {
-  let m = lower.match(/since yesterday/);
-  if (m) return { durationText: 'since yesterday', durationDays: 1 };
-  m = lower.match(/since (monday|tuesday|wednesday|thursday|friday|saturday|sunday)/);
-  if (m) return { durationText: `since ${m[1]}`, durationDays: null };
-  m = lower.match(/for\s+(\d+|[a-z]+)\s*(days?|weeks?)/);
-  if (m) {
-    const n = wordToNumber(m[1]);
-    if (n != null) {
-      const days = m[2].startsWith('week') ? n * 7 : n;
-      return { durationText: `for ${n} ${m[2]}`, durationDays: days };
+function extractAge(maskedLower) {
+  let m = maskedLower.match(/(\d+|[a-z]+)\s*(years?|yrs?|months?|weeks?|days?)[\s-]?old\b/);
+  if (m) { const a = ageFromMatch(wordToNumber(m[1]), m[2]); if (a) return a; }
+  m = maskedLower.match(/\baged?\s+(\d+|[a-z]+)(?:\s*(years?|yrs?|months?))?\b/);
+  if (m) { const a = ageFromMatch(wordToNumber(m[1]), m[2] || 'years'); if (a) return a; }
+  m = maskedLower.match(/(\d+|[a-z]+)[\s-](year|month|week|day)[\s-]old\b/);
+  if (m) { const a = ageFromMatch(wordToNumber(m[1]), m[2]); if (a) return a; }
+  m = maskedLower.match(/\bnewborn\b/);
+  if (m) return { ageText: 'newborn', ageMonths: 0 };
+  m = maskedLower.match(/(\d+|[a-z]+)\s+(years?|yrs?|months?)\b/);
+  if (m) { const a = ageFromMatch(wordToNumber(m[1]), m[2]); if (a) return a; }
+  return { ageText: null, ageMonths: null };
+}
+
+// --- Unmapped content (the fail-safe) ---------------------------------------
+// After everything understood is accounted for, any remaining clause that
+// still carries health-like content (a body part, or words we simply do
+// not know) is reported as unmapped. The rules engine turns that into an
+// amber "not understood" flag, so the app can never print the all-clear
+// over a symptom it failed to recognise.
+const FILLER = new Set([
+  'the', 'a', 'an', 'and', 'or', 'but', 'is', 'are', 'was', 'were', 'has',
+  'have', 'had', 'been', 'being', 'be', 'on', 'in', 'at', 'to', 'of', 'it',
+  'its', 'she', 'he', 'her', 'his', 'they', 'them', 'their', 'we', 'you',
+  'i', 'my', 'your', 'our', 'me', 'him', 'us', 'this', 'that', 'with',
+  'from', 'as', 'by', 'for', 'since', 'ago', 'now', 'today', 'yesterday',
+  'last', 'night', 'morning', 'evening', 'day', 'days', 'week', 'weeks',
+  'month', 'months', 'year', 'years', 'yrs', 'old', 'currently', 'ongoing',
+  'still', 'slightly', 'very', 'really', 'just', 'also', 'again', 'well',
+  'came', 'come', 'comes', 'says', 'said', 'keeps', 'keep', 'saying',
+  'visit', 'visited', 'patient', 'child', 'baby', 'boy', 'girl', 'man',
+  'woman', 'mother', 'father', 'she', 'he', 'when', 'while', 'all',
+  'over', 'about', 'past', 'back', 'home', 'there', 'here', 'then',
+  'than', 'too', 'much', 'many', 'some', 'any', 'per', 'currently',
+]);
+// Body words: their presence in an otherwise-unmapped clause means the
+// note was describing a body problem we failed to map.
+const BODY_WORDS = new Set([
+  'knee', 'elbow', 'shoulder', 'ankle', 'wrist', 'finger', 'toe', 'heel',
+  'joint', 'bone', 'muscle', 'tongue', 'teeth', 'tooth', 'gum', 'gums',
+  'nose', 'neck', 'back', 'waist', 'hip', 'hips', 'rib', 'ribs', 'skin',
+  'scalp', 'chin', 'cheek', 'forehead', 'thigh', 'calf', 'buttock',
+  'buttocks', 'navel', 'armpit', 'jaw', 'lip', 'lips', 'eyelid',
+]);
+
+function clauseUnderstood(clause, ctx) {
+  if (!clause.trim()) return true;
+  // Name, age and duration clauses.
+  if (ctx.name && clause.toLowerCase().includes(ctx.name.toLowerCase())) return true;
+  if (/\b(pregnan|breastfeed|menstru|period)\w*/.test(clause)) return true;
+  // Any cue — asserted OR negated — means the clause was understood.
+  for (const cue of SYMPTOM_CUES) {
+    if (cue.patterns.some((p) => anyMatch(clause, p))) return true;
+  }
+  for (const cue of ACTION_CUES) {
+    if (cue.patterns.some((p) => anyMatch(clause, p))) return true;
+  }
+  // Nothing left but filler / numbers / time words.
+  const words = clause.toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);
+  return words.every((w) => FILLER.has(w) || wordToNumber(w) != null);
+}
+
+function findUnmapped(raw, ctx) {
+  const unmapped = [];
+  for (const part of raw.split(/[,;.]+/)) {
+    const clause = part.trim();
+    if (!clause || clauseUnderstood(clause, ctx)) continue;
+    const words = clause.toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);
+    const content = words.filter((w) => !FILLER.has(w) && wordToNumber(w) == null);
+    const hasBodyWord = content.some((w) => BODY_WORDS.has(w));
+    if (hasBodyWord || content.length >= 2) {
+      // Show the clause back, trimmed of leading filler ("her left ...").
+      const shown = words.filter((w, i) => i > 0 || !FILLER.has(w)).join(' ');
+      unmapped.push(shown || clause.toLowerCase());
     }
   }
-  m = lower.match(/(\d+|[a-z]+)\s+days?\s+ago/);
-  if (m) {
-    const n = wordToNumber(m[1]);
-    if (n != null) return { durationText: `started ${n} day${n === 1 ? '' : 's'} ago`, durationDays: n };
-  }
-  if (/this morning/.test(lower)) return { durationText: 'since this morning', durationDays: 0 };
-  if (/last night/.test(lower)) return { durationText: 'since last night', durationDays: 1 };
-  if (/today/.test(lower)) return { durationText: 'today', durationDays: 0 };
-  return { durationText: null, durationDays: null };
+  return unmapped;
 }
 
 /**
@@ -176,22 +415,25 @@ export function parseVisitNote(rawText) {
   const pregnant = [/\bpregnan\w*/, /\bantenatal\b/, /\bexpecting a baby\b/]
     .some((p) => firstPositiveMatch(lower, p));
   const breastfeeding = Boolean(firstPositiveMatch(lower, /\bbreastfeed\w*/, ['stopped']));
-  const symptoms = findCues(lower, SYMPTOM_CUES);
+  const symptoms = findSymptoms(lower);
   const actionsTaken = findCues(lower, ACTION_CUES).map((a) => a.label);
-  const { ageText, ageMonths } = extractAge(lower);
-  const { durationText, durationDays } = extractDuration(lower);
+  const duration = extractDuration(lower);
+  const { ageText, ageMonths } = extractAge(maskSpan(lower, duration.span));
+  const patientName = extractName(raw);
+  const unmapped = findUnmapped(raw, { name: patientName });
   return {
     raw,
-    patientName: extractName(raw),
+    patientName,
     ageText,
     ageMonths,
     pregnant,
     breastfeeding,
     symptoms,
     symptomIds: symptoms.map((s) => s.id),
-    durationText,
-    durationDays,
+    durationText: duration.durationText,
+    durationDays: duration.durationDays,
     actionsTaken,
+    unmapped,
   };
 }
 

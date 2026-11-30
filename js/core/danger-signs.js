@@ -132,6 +132,49 @@ export function evaluateDangerSigns(structured) {
     amber('lactation_review', 'Milk discharge when not pregnant or breastfeeding', 'Review at the centre: do a pregnancy test, ask about medicines she is taking, and when it started.', 'Milk discharge (lactation) was recorded, and the note does not record pregnancy or breastfeeding.');
   }
 
+  // --- Genital / urinary (added in the parser rebuild, 30 Nov 2026) ---
+  // A rash, bumps or sores on the genitals — above all in a child, or
+  // lasting over a week — must be examined, never filed as nothing.
+  if (has(structured, 'genital_issue')) {
+    amber('genital_review', 'Genital rash / sores', 'Review at the centre: examine properly; ask about itching, pain, fever and new soaps or medicines.', 'A rash, bumps or sores on the genitals were recorded.');
+  }
+  if (has(structured, 'genital_discharge')) {
+    amber('genital_discharge', 'Genital discharge', 'Review at the centre today; ask about pain, itching and fever, and treat as the protocol directs.', 'Genital discharge was recorded.');
+  }
+  if (has(structured, 'dysuria')) {
+    amber('dysuria', 'Pain passing urine', 'Review at the centre today; test the urine if a test is available.', 'Pain or difficulty passing urine was recorded.');
+  }
+  if (has(structured, 'blood_in_urine')) {
+    red('blood_in_urine', 'Blood in urine', 'Refer today. Blood in the urine needs same-day assessment.', 'Blood in the urine was recorded.');
+  }
+
+  // --- Skin that persists ---
+  if ((has(structured, 'sores') || has(structured, 'wound')) && !flags.some((f) => f.level === 'red')) {
+    amber('skin_sores', 'Sores / wound', 'Review at the centre: clean and dress it, and check for spreading redness, pain or fever.', 'Sores or a wound were recorded.');
+  } else if (has(structured, 'rash') && structured.durationDays != null && structured.durationDays >= 7) {
+    amber('rash_long', 'Rash lasting a week or more', 'Review at the centre: ask about itching, pain, fever and new soaps or medicines.', 'A rash lasting seven days or more was recorded.');
+  }
+
+  // --- Bites ---
+  if (has(structured, 'snake_bite')) {
+    red('snake_bite', 'Snake bite', 'Refer urgently now. Keep the patient still and do not cut or suck the wound.', 'A snake bite was recorded.');
+  } else if (has(structured, 'dog_bite')) {
+    amber('dog_bite', 'Dog / animal bite', 'Wash the wound well with soap and water now, and review at the centre today for rabies vaccination.', 'A dog or animal bite was recorded.');
+  }
+
+  // --- FAIL-SAFE: unmapped content -------------------------------------
+  // The parser lists anything health-like it could not map. That must
+  // raise a review flag — the app may never print the green all-clear
+  // over words it did not understand. Silence fails safe, never reassures.
+  if (Array.isArray(structured.unmapped) && structured.unmapped.length) {
+    amber(
+      'not_understood',
+      'Part of this note was not understood',
+      'Review at the centre: ask the patient again about this part and examine — do not rely on the check for words the app could not read.',
+      `Not understood: "${structured.unmapped.join('"; "')}"`,
+    );
+  }
+
   // Sort: reds first, stable order otherwise.
   return flags.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
 }
