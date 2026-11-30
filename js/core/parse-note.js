@@ -88,6 +88,14 @@ export const SYMPTOM_CUES = [
   { id: 'dysuria', label: 'Pain passing urine', patterns: [/pain(ful)? (passing|when passing) urine/, /pain (when|while) (urinating|peeing)/, /burning (when|while) (urinating|passing urine|peeing)/, /difficult(y)? (passing urine|urinating)/, /can'?t (pass urine|urinate|pee)/, /\bdysuria\b/] },
   { id: 'blood_in_urine', label: 'Blood in urine', patterns: [/blood\w* in (the )?urine/, /\bbloody urine\b/, /red urine/, /dark urine/] },
 
+  // --- Blood in discharge ---
+  // Blood in what comes out of the body is a first-class finding, never an
+  // unknown word. Where it comes from decides how urgent it is, so nasal
+  // mucus, phlegm from the chest and nose bleeding are separate cues.
+  { id: 'blood_in_mucus', label: 'Blood-stained mucus', patterns: [/blood[\s-]?stained mucus/, /\bbloody mucus\b/, /blood\w* in (the |her |his )?mucus/, /mucus (mixed )?with blood/], located: true },
+  { id: 'coughing_blood', label: 'Coughing up blood', patterns: [/cough\w* (up )?blood/, /bringing up blood/, /spitting (up )?blood/, /blood[\s-]?stained (phlegm|sputum|spit)/, /\bbloody (phlegm|sputum|spit)\b/, /blood\w* in (the |her |his )?(phlegm|sputum)/] },
+  { id: 'nosebleed', label: 'Nose bleeding', patterns: [/\bnose ?bleed\w*/, /bleeding (from|in) (the |her |his )?nose/, /blood (coming |flowing )?from (the |her |his )?nose/, /nose (is |keeps )?bleeding/] },
+
   // --- Pain anywhere (location recorded) ---
   { id: 'pain', label: 'Pain', patterns: [/\bpain\b/, /\bpainful\b/, /\bache\b/, /\bhurting\b/, /\bhurt\b/], located: true },
 
@@ -178,6 +186,7 @@ const LOCATIONS = [
   [/\bback\b/, 'back'],
   [/\bneck\b/, 'neck'],
   [/\bthroat\b/, 'throat'],
+  [/\bnose\b/, 'nose'],
   [/\bhead\b/, 'head'],
   [/\b(stomach|belly|abdomen|tummy)\b/, 'stomach'],
   [/\bear\b/, 'ear'],
@@ -203,6 +212,23 @@ function clauseAround(text, index, length) {
   return text.slice(start, end);
 }
 
+// The whole sentence around a match (commas do not break it). A location is
+// often stated in an earlier clause of the same sentence than the symptom
+// itself: "runny nose for two months now, with blood stained mucus" — the
+// mucus is nasal because the sentence says so.
+function sentenceAround(text, index, length) {
+  const start = Math.max(
+    text.lastIndexOf(';', index),
+    text.lastIndexOf('.', index),
+  ) + 1;
+  let end = text.length;
+  for (const b of [';', '.']) {
+    const i = text.indexOf(b, index + length);
+    if (i !== -1) end = Math.min(end, i);
+  }
+  return text.slice(start, end);
+}
+
 function detectLocation(clause, cueId) {
   if (cueId === 'genital_issue' || cueId === 'genital_discharge') return 'genitals';
   for (const [re, label] of LOCATIONS) {
@@ -221,7 +247,7 @@ function findSymptoms(lower) {
       if (m) {
         const clause = clauseAround(lower, m.index, m[0].length);
         const location = cue.located || cue.id === 'genital_issue' || cue.id === 'genital_discharge'
-          ? detectLocation(clause, cue.id)
+          ? detectLocation(clause, cue.id) || detectLocation(sentenceAround(lower, m.index, m[0].length), cue.id)
           : null;
         found.push({
           id: cue.id,
@@ -389,14 +415,17 @@ const BODY_WORDS = new Set([
 function clauseUnderstood(clause, ctx) {
   if (!clause.trim()) return true;
   // Name, age and duration clauses.
-  if (ctx.name && clause.toLowerCase().includes(ctx.name.toLowerCase())) return true;
-  if (/\b(pregnan|breastfeed|menstru|period)\w*/.test(clause)) return true;
+  const lc = clause.toLowerCase();
+  if (ctx.name && lc.includes(ctx.name.toLowerCase())) return true;
+  if (/\b(pregnan|breastfeed|menstru|period)\w*/.test(lc)) return true;
   // Any cue — asserted OR negated — means the clause was understood.
+  // (Compared lowercased: a cue at the start of a dictated sentence is
+  // capitalised — "Runny nose ..." — and is still understood.)
   for (const cue of SYMPTOM_CUES) {
-    if (cue.patterns.some((p) => anyMatch(clause, p))) return true;
+    if (cue.patterns.some((p) => anyMatch(lc, p))) return true;
   }
   for (const cue of ACTION_CUES) {
-    if (cue.patterns.some((p) => anyMatch(clause, p))) return true;
+    if (cue.patterns.some((p) => anyMatch(lc, p))) return true;
   }
   // Nothing left but filler / numbers / time words / benign status words.
   const words = clause.toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);

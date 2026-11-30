@@ -148,6 +148,26 @@ export function evaluateDangerSigns(structured) {
     red('blood_in_urine', 'Blood in urine', 'Refer today. Blood in the urine needs same-day assessment.', 'Blood in the urine was recorded.');
   }
 
+  // --- Blood in discharge ---
+  // Where blood is coming from decides the urgency: from the chest it is
+  // a same-day referral; from the nose it needs a centre review. These are
+  // flags to review, never diagnoses.
+  if (has(structured, 'coughing_blood')) {
+    red('coughing_blood', 'Coughing up blood', 'Refer today. Coughing blood needs same-day assessment at the centre.', 'Coughing blood or blood-stained phlegm was recorded.');
+  }
+  const noseBleedLong = structured.durationDays == null || structured.durationDays >= 7
+    || /\bagain\b|\bkeeps\b|\brecurr\w*/.test(String(structured.raw || '').toLowerCase());
+  if (has(structured, 'blood_in_mucus') || (has(structured, 'nosebleed') && noseBleedLong)) {
+    amber('nasal_blood', 'Blood in the mucus / nose bleeding', 'Review at the centre: ask how long, check inside the nose, ask about injury, medicines and other bleeding.', 'Blood-stained mucus or nose bleeding was recorded.');
+  }
+  // Bleeding from a stated place that no rule above covers (pregnancy
+  // bleeding has its own red rule and is excluded here).
+  const bleedingSx = structured.symptoms.find((s) => s.id === 'bleeding');
+  if (bleedingSx && bleedingSx.location && !structured.pregnant
+    && !flags.some((f) => ['coughing_blood', 'nasal_blood', 'blood_in_stool', 'blood_in_urine', 'preg_bleeding'].includes(f.id))) {
+    amber('bleeding_review', 'Bleeding', 'Review at the centre today: find where the bleeding is from, check how much blood has been lost, and whether it has stopped.', `Bleeding (${bleedingSx.location}) was recorded.`);
+  }
+
   // --- Skin that persists ---
   if ((has(structured, 'sores') || has(structured, 'wound')) && !flags.some((f) => f.level === 'red')) {
     amber('skin_sores', 'Sores / wound', 'Review at the centre: clean and dress it, and check for spreading redness, pain or fever.', 'Sores or a wound were recorded.');

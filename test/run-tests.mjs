@@ -265,4 +265,55 @@ ok('dictation error "committing": lands in unmapped, amber fires, never an all-c
   assert.ok(flags.some((f) => f.id === 'not_understood' && f.level === 'amber'));
 });
 
+console.log('Parser — blood in discharge (Bisi live test, 30 Nov 2026)');
+const BISI = 'Runny nose for two months now, with blood stained mucus. Name is Bisi, 21 years old, coughs started yday and are really painful';
+ok('Bisi: name, age and duration are read as before', () => {
+  const s = parseVisitNote(BISI);
+  assert.equal(s.patientName, 'Bisi');
+  assert.equal(s.ageMonths, 252);
+  assert.equal(s.ageText, '21 years');
+  assert.equal(s.durationText, 'for 2 months');
+  assert.equal(s.durationDays, 60);
+});
+ok('Bisi: blood-stained mucus is a recorded symptom with its location — not an unknown word', () => {
+  const s = parseVisitNote(BISI);
+  assert.ok(s.symptomIds.includes('blood_in_mucus'));
+  const sx = s.symptoms.find((x) => x.id === 'blood_in_mucus');
+  assert.equal(sx.location, 'nose');
+  assert.equal(sx.label, 'Blood-stained mucus (nose)');
+  assert.ok(!s.unmapped.join(' ').includes('blood'));
+  assert.deepEqual(s.unmapped, []);
+});
+ok('Bisi: cough and pain are still recorded', () => {
+  const s = parseVisitNote(BISI);
+  assert.ok(s.symptomIds.includes('cough'));
+  assert.ok(s.symptomIds.includes('pain'));
+  assert.ok(s.symptomIds.includes('cold'));
+});
+ok('Bisi: the nasal-blood amber fires — and no not-understood flag, no red', () => {
+  const flags = evaluateDangerSigns(parseVisitNote(BISI));
+  assert.ok(flags.some((f) => f.id === 'nasal_blood' && f.level === 'amber'));
+  assert.ok(!flags.some((f) => f.id === 'not_understood'));
+  assert.ok(!flags.some((f) => f.level === 'red'));
+});
+ok('coughing blood raises the RED refer-today flag', () => {
+  const s = parseVisitNote('Bello, six years, coughing blood since yesterday');
+  assert.ok(s.symptomIds.includes('coughing_blood'));
+  const flags = evaluateDangerSigns(s);
+  assert.ok(flags.some((f) => f.id === 'coughing_blood' && f.level === 'red'));
+});
+ok('nose bleeding lasting over a week raises the nasal-blood amber', () => {
+  const s = parseVisitNote('Funke, 30 years, nose bleeding for two weeks');
+  assert.ok(s.symptomIds.includes('nosebleed'));
+  const flags = evaluateDangerSigns(s);
+  assert.ok(flags.some((f) => f.id === 'nasal_blood' && f.level === 'amber'));
+});
+ok('bleeding from a stated place with no other rule raises the review amber', () => {
+  const s = parseVisitNote('Sade, 40 years, bleeding from the hand since yesterday');
+  const sx = s.symptoms.find((x) => x.id === 'bleeding');
+  assert.ok(sx && sx.location === 'hand');
+  const flags = evaluateDangerSigns(s);
+  assert.ok(flags.some((f) => f.id === 'bleeding_review' && f.level === 'amber'));
+});
+
 console.log(`\nAll ${passed} tests passed.`);
