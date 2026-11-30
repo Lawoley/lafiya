@@ -1,0 +1,6 @@
+# Never commit the real Firebase config, tokens, or env files.
+firebase-config.js
+.env
+.env.*
+node_modules/
+*.log

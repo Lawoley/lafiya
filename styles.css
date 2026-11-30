@@ -1,0 +1,117 @@
+/* Lafiya — Field variant. High-contrast, sunlight-readable, big targets.
+   Built for cheap Android phones used outdoors: pure black on white, thick
+   borders, no shadows or gradients, 18px base type. */
+:root {
+  --ink: #000000;
+  --paper: #ffffff;
+  --green: #005c2e;
+  --green-bright: #0a7a3d;
+  --red: #b00000;
+  --red-bg: #ffe1e1;
+  --amber: #6e4d00;
+  --amber-bg: #ffd500;
+  --line: #000000;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 18px; line-height: 1.45;
+}
+.topbar { background: #000; color: #fff; padding: 12px 16px; }
+.brandline { display: flex; align-items: center; gap: 10px; }
+.brand-icon { width: 38px; height: 38px; border-radius: 8px; }
+.topbar h1 { margin: 0; font-size: 24px; letter-spacing: 1px; }
+.field-tag { background: var(--amber-bg); color: #000; padding: 2px 8px; border-radius: 4px; font-size: 14px; vertical-align: middle; }
+.status-line { margin: 6px 0 0; font-size: 14px; color: #d8ffd8; }
+.segmented { display: flex; border-bottom: 3px solid #000; background: #fff; position: sticky; top: 0; z-index: 5; }
+.seg {
+  flex: 1; border: 0; border-right: 2px solid #000; background: #fff; color: #000;
+  font: inherit; font-weight: 700; font-size: 16px; padding: 14px 2px; cursor: pointer;
+}
+.seg:last-child { border-right: 0; }
+.seg.active { background: var(--green); color: #fff; }
+.offline-banner { background: var(--amber-bg); color: #000; font-weight: 700; padding: 12px 16px; border-bottom: 3px solid #000; font-size: 16px; }
+main { max-width: 760px; margin: 0 auto; padding: 16px; }
+.screen { display: none; }
+.screen.active { display: block; }
+h2 { font-size: 24px; margin: 6px 0 10px; }
+h3 { margin: 0 0 8px; font-size: 19px; }
+.section-title { margin-top: 30px; }
+.hint { font-size: 16px; margin-top: 0; }
+.field-label { display: block; font-weight: 700; margin: 14px 0 6px; }
+textarea, input[type="text"], select {
+  width: 100%; padding: 14px; border: 3px solid #000; border-radius: 8px; font: inherit; background: #fff; color: #000;
+}
+textarea:focus, input:focus, select:focus { outline: 4px solid var(--amber-bg); }
+.btn {
+  border: 3px solid #000; border-radius: 8px; padding: 12px 18px; font: inherit; font-weight: 700; cursor: pointer; background: #fff; color: #000;
+}
+.btn-primary { background: var(--green); color: #fff; }
+.btn-primary:disabled { background: #777; border-color: #555; }
+.btn:disabled { background: #777; color: #fff; border-color: #555; cursor: wait; }
+.btn-big { width: 100%; min-height: 60px; font-size: 19px; margin-top: 16px; }
+.btn-ghost { background: #fff; }
+.row { display: flex; } .gap { gap: 10px; margin-top: 10px; }
+.error-text { color: var(--red); font-weight: 700; }
+.privacy-note { font-size: 14px; }
+.triage-tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 6px; }
+.tile { border: 3px solid #000; border-radius: 8px; padding: 12px 6px; text-align: center; font-weight: 700; font-size: 14px; display: grid; gap: 2px; }
+.tile-num { font-size: 34px; line-height: 1; }
+.tile-red { background: var(--red-bg); }
+.tile-amber { background: var(--amber-bg); }
+.tile-clear { background: #e4f5e9; }
+.visit-list { display: grid; gap: 12px; margin-top: 14px; }
+.visit-card { border: 3px solid #000; border-radius: 8px; padding: 14px; background: #fff; }
+.visit-card.sev-red { background: var(--red-bg); }
+.visit-card.sev-amber { background: #fff6cf; }
+.visit-card h3 { margin: 0; font-size: 20px; }
+.visit-card p { margin: 4px 0 0; font-size: 15px; }
+.sev-label { font-weight: 800; letter-spacing: .5px; }
+.empty-state { text-align: center; padding: 30px 8px; }
+.empty-title { font-weight: 800; font-size: 20px; }
+.steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 6px; }
+.step-dot { flex: 1; text-align: center; border: 3px solid #000; border-radius: 8px; padding: 8px 2px; font-weight: 700; font-size: 15px; background: #fff; }
+.step-dot.active { background: #000; color: #fff; }
+.step-dot.done { background: var(--green); color: #fff; }
+.live-panel { border: 3px dashed #000; border-radius: 8px; padding: 10px 12px; margin-top: 14px; }
+.live-title { margin: 0 0 6px; font-weight: 700; font-size: 15px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 2px solid #000; border-radius: 999px; padding: 4px 12px; font-weight: 700; font-size: 15px; background: #e4f5e9; }
+.chip.danger { background: var(--red); color: #fff; }
+.live-danger { margin-top: 12px; background: var(--red); color: #fff; font-weight: 800; padding: 14px; border-radius: 8px; font-size: 18px; }
+.result-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.result-summary { font-size: 19px; font-weight: 600; margin: 8px 0; }
+.badge { font-size: 13px; font-weight: 800; padding: 5px 10px; border: 2px solid #000; border-radius: 999px; white-space: nowrap; background: #fff; }
+.badge-device { background: #c9f2d4; }
+.badge-cloud { background: #d4e0ff; }
+.badge-preview { background: var(--amber-bg); }
+.fields { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 17px; margin: 10px 0; }
+.fields dt { font-weight: 700; }
+.fields dd { margin: 0; }
+.corrections { border: 3px solid #000; background: #eef7ff; border-radius: 8px; padding: 10px 14px; margin-top: 12px; font-size: 15px; }
+.corrections-title { font-weight: 800; margin: 0 0 4px; }
+.corrections ul { margin: 0; padding-left: 20px; }
+.flag { border: 3px solid #000; border-radius: 8px; padding: 12px 14px; margin-top: 12px; }
+.flag-red { background: var(--red-bg); }
+.flag-amber { background: #fff6cf; }
+.flag h4 { margin: 0 0 4px; font-size: 18px; }
+.flag p { margin: 2px 0; font-size: 16px; }
+.flag label { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; margin-top: 10px; font-size: 16px; }
+.flag input[type="checkbox"] { width: 26px; height: 26px; flex: none; margin-top: 2px; }
+.flags-clear { border: 3px solid var(--green); background: #e4f5e9; border-radius: 8px; padding: 12px 14px; margin-top: 12px; font-weight: 700; }
+.panel { border: 3px solid #000; border-radius: 8px; padding: 16px; margin-top: 18px; background: #fff; }
+.draft { white-space: pre-wrap; font: 14px/1.5 ui-monospace, Menlo, monospace; background: #f2f2f2; border: 2px solid #000; padding: 12px; border-radius: 6px; }
+.sources { font-size: 14px; }
+.saved-box { border: 3px solid var(--green); background: #e4f5e9; border-radius: 8px; padding: 20px 16px; text-align: center; margin-top: 16px; }
+.saved-big { font-size: 22px; font-weight: 800; margin: 0 0 6px; }
+.disclaimer { max-width: 760px; margin: 0 auto; padding: 0 16px 24px; font-size: 14px; }
+
+/* Print: a referral letter is carried on paper in this workflow. When a
+   draft is on screen, print just the paperwork — no nav, no buttons. */
+@media print {
+  .topbar, .segmented, .offline-banner, .btn, .disclaimer, .steps, .hint { display: none !important; }
+  main { max-width: none; padding: 0; }
+  .panel, .visit-card, .flag { border-width: 2px; break-inside: avoid; }
+  .draft { background: #fff; border: 0; font-size: 13px; }
+}
