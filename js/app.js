@@ -12,6 +12,10 @@ import { getAIStatus } from './ai/firebase-ai.js';
 import { syncVisitsToFirestore } from './ai/firestore-sync.js';
 
 const $ = (id) => document.getElementById(id);
+// The build number shown in the page footer ("Lafiya · build N"), so any
+// screenshot proves which build a phone is actually running. Bump together
+// with the service-worker cache name in sw.js.
+const APP_BUILD = 6;
 const SAMPLE = 'Amina, two years, fever since yesterday, not eating, breathing fast';
 const DANGER_CUES = new Set(['convulsions', 'unconscious', 'chest_indrawing', 'fast_breathing', 'not_eating', 'vomiting_everything', 'blood_in_stool', 'bleeding', 'baby_not_moving']);
 
@@ -329,6 +333,7 @@ $('weekly-btn').addEventListener('click', async () => {
 });
 
 // ---------- boot ----------
+$('build-line').textContent = `Lafiya · build ${APP_BUILD}`;
 renderNet();
 renderStatus();
 renderBoard();
