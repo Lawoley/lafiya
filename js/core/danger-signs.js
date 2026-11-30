@@ -132,6 +132,23 @@ export function evaluateDangerSigns(structured) {
     amber('lactation_review', 'Milk discharge when not pregnant or breastfeeding', 'Review at the centre: do a pregnancy test, ask about medicines she is taking, and when it started.', 'Milk discharge (lactation) was recorded, and the note does not record pregnancy or breastfeeding.');
   }
 
+  // --- Menstruation ---
+  // A period that is simply ongoing is normal — there is deliberately no
+  // rule for period_ongoing. A missed period in a woman of childbearing
+  // age who is not recorded pregnant needs a pregnancy test; very heavy
+  // period bleeding can cause dangerous blood loss.
+  if (has(structured, 'missed_period') && !structured.pregnant && !(age != null && age >= 600)) {
+    amber('missed_period', 'Missed period', 'Review at the centre: do a pregnancy test and ask when her last period was.', 'A missed, late or stopped period was recorded, and the note does not record pregnancy.');
+  }
+  if (has(structured, 'heavy_period')) {
+    const flooding = /clot|flood|soaking/.test(String(structured.raw || '').toLowerCase());
+    if (flooding || has(structured, 'dizziness') || has(structured, 'weakness')) {
+      red('heavy_period', 'Very heavy period bleeding', 'Refer today. Very heavy period bleeding can cause dangerous blood loss; check for weakness or dizziness.', 'Heavy period bleeding with clots, flooding, dizziness or weakness was recorded.');
+    } else {
+      amber('heavy_period', 'Heavy period bleeding', 'Review at the centre today: ask how many pads she soaks through, and check for weakness or dizziness.', 'Heavy period bleeding was recorded.');
+    }
+  }
+
   // --- Genital / urinary (added in the parser rebuild, 30 Nov 2026) ---
   // A rash, bumps or sores on the genitals — above all in a child, or
   // lasting over a week — must be examined, never filed as nothing.
