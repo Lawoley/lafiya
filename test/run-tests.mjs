@@ -363,6 +363,112 @@ ok('painful period is recorded', () => {
   assert.ok(parseVisitNote('Kemi, 19 years, period pain since yesterday').symptomIds.includes('period_pain'));
 });
 
+console.log('Parser — typos, local terms, shorthand (Joseph\'s direction, 30 Nov 2026)');
+ok('typo "vomting" is recorded as vomiting', () => {
+  const s = parseVisitNote('Bello, six years, vomting since yesterday');
+  assert.ok(s.symptomIds.includes('vomiting'));
+  assert.deepEqual(s.unmapped, []);
+});
+ok('typos "fevr" and "diarhoea" are recorded as fever and diarrhoea', () => {
+  const s = parseVisitNote('Sade, five years, fevr and diarhoea');
+  assert.ok(s.symptomIds.includes('fever'));
+  assert.ok(s.symptomIds.includes('diarrhoea'));
+  assert.deepEqual(s.unmapped, []);
+});
+ok('typos "sweling" and "hedache" are recorded as swelling and headache', () => {
+  const s = parseVisitNote('Funke, 30 years, sweling on the ankle, hedache');
+  assert.ok(s.symptomIds.includes('swelling'));
+  assert.ok(s.symptomIds.includes('headache'));
+});
+ok('a negated typo is a denial, not a symptom and not an unknown word', () => {
+  const s = parseVisitNote('Bello, three years, no vomting, drinking well');
+  assert.ok(!s.symptomIds.includes('vomiting'));
+  assert.deepEqual(s.unmapped, []);
+  assert.equal(evaluateDangerSigns(s).length, 0);
+});
+ok('fuzzy matching refuses to guess: "severe" alone never becomes fever', () => {
+  const s = parseVisitNote('Bello, five years, severe');
+  assert.ok(!s.symptomIds.includes('fever'));
+});
+ok('fuzzy matching refuses blood: "blod in the urine" is shown back, not guessed', () => {
+  const s = parseVisitNote('Bello, five years, blod in the urine');
+  assert.ok(!s.symptomIds.includes('blood_in_urine'));
+  assert.ok(s.unmapped.join(' ').includes('blod'));
+  assert.ok(evaluateDangerSigns(s).some((f) => f.id === 'not_understood' && f.level === 'amber'));
+});
+ok('a name is not a symptom: "came with Blessing" records no bleeding', () => {
+  const s = parseVisitNote('Bello, three years, came with Blessing, no fever');
+  assert.ok(!s.symptomIds.includes('bleeding'));
+  assert.deepEqual(s.unmapped, []);
+});
+ok('"yday" is yesterday: "vomiting started yday" gives a one-day duration', () => {
+  const s = parseVisitNote('Bello, six years, vomiting started yday');
+  assert.equal(s.durationText, 'started yesterday');
+  assert.equal(s.durationDays, 1);
+  assert.deepEqual(s.unmapped, []);
+});
+ok('"2day" is today', () => {
+  const s = parseVisitNote('Bello, six years, vomiting started 2day');
+  assert.equal(s.durationText, 'today');
+  assert.equal(s.durationDays, 0);
+  assert.deepEqual(s.unmapped, []);
+});
+ok('"apollo" is conjunctivitis — its own mapping, nothing else', () => {
+  const s = parseVisitNote('Kemi, 18 years, apollo');
+  assert.deepEqual(s.symptomIds, ['conjunctivitis']);
+  assert.deepEqual(s.unmapped, []);
+});
+ok('"iba" is fever', () => {
+  const s = parseVisitNote('Sade, 30 years, iba since yesterday');
+  assert.ok(s.symptomIds.includes('fever'));
+  assert.deepEqual(s.unmapped, []);
+});
+ok('"jedijedi" and "piles" are haemorrhoids', () => {
+  assert.ok(parseVisitNote('Musa, 45 years, jedijedi').symptomIds.includes('haemorrhoids'));
+  assert.ok(parseVisitNote('Tunde, 50 years, piles').symptomIds.includes('haemorrhoids'));
+});
+ok('"running stomach" is diarrhoea', () => {
+  const s = parseVisitNote('Ayo, 7 years, running stomach since yesterday');
+  assert.ok(s.symptomIds.includes('diarrhoea'));
+});
+ok('"whitlow on the finger" is swelling on the finger; bare "whitlow" is swelling', () => {
+  const s = parseVisitNote('Funke, 25 years, whitlow on the finger');
+  const sx = s.symptoms.find((x) => x.id === 'swelling');
+  assert.ok(sx && sx.location === 'finger');
+  const bare = parseVisitNote('Funke, 25 years, whitlow');
+  const bx = bare.symptoms.find((x) => x.id === 'swelling');
+  assert.ok(bx && !bx.location);
+});
+ok('stated then negated later: "had fever, no fever now" records no fever and no flags', () => {
+  const s = parseVisitNote('Amina, two years, had fever, no fever now, drinking well');
+  assert.ok(!s.symptomIds.includes('fever'));
+  assert.equal(evaluateDangerSigns(s).length, 0);
+});
+ok('pregnancy corrected later: "pregnant, not pregnant" records not pregnant', () => {
+  assert.equal(parseVisitNote('Funke, 25 years, she is pregnant, not pregnant').pregnant, false);
+});
+ok('"6 months pregnant" is not an age: with a stated age the age wins', () => {
+  const s = parseVisitNote('Funke, 25 years, 6 months pregnant');
+  assert.equal(s.pregnant, true);
+  assert.equal(s.ageMonths, 300);
+});
+ok('"6 months pregnant" alone leaves the age unstated', () => {
+  const s = parseVisitNote('Funke, 6 months pregnant');
+  assert.equal(s.pregnant, true);
+  assert.equal(s.ageMonths, null);
+});
+ok('"pregnant for 3 months" is a duration/state, not an age', () => {
+  const s = parseVisitNote('Funke, 25 years, pregnant for 3 months');
+  assert.equal(s.ageMonths, 300);
+  assert.equal(s.durationDays, 90);
+});
+ok('number traps never become the age or the duration', () => {
+  const s = parseVisitNote('Bello, 4 years, weighs 12 kg, fever, mother of 3, para 3, used 6 pads, paid 2000 naira');
+  assert.equal(s.ageMonths, 48);
+  assert.equal(s.durationDays, null);
+  assert.ok(s.symptomIds.includes('fever'));
+});
+
 console.log('Combinatorial fuzz battery — seeded slice (full sweep: node test/fuzz-battery.mjs --count 200000)');
 ok('300 generated notes (seed 12345) violate no invariant', () => {
   const r = runFuzzBattery({ seed: 12345, count: 300 });

@@ -1,29 +1,40 @@
 // Lafiya — combinatorial coverage battery for the parser + rules engines.
 //
 // Joseph's direction (30 Nov 2026): stop finding gaps one live test at a
-// time — "think of all possible combinations". This generator composes
-// visit notes from independent dimensions (names and their positions, age
-// values and phrasings, pregnancy/breastfeeding/menstruation states, 1–4
-// symptoms from the full lexicon, locations, durations in every form the
-// parser claims to support, negations, shuffled clause order) with a
-// seeded RNG, plants the ground truth alongside each note, and asserts
-// INVARIANTS rather than hand-written expectations:
+// time — "think of all possible combinations", then "run quintillion
+// possibilities of all these and more I haven't even thought about".
+// This generator composes visit notes from independent dimensions and
+// asserts INVARIANTS rather than hand-written expectations:
 //
-//   1. the extracted age is the planted age — never a duration value;
-//   2. the planted duration is recovered (and none appears from nowhere);
-//   3. every planted, non-negated symptom cue is recorded; every negated
-//      cue is absent ("not eating" is a positive symptom and is planted
-//      as one — it is never in the negation set);
-//   4. planted red/amber findings produce their flags (context-aware:
-//      age, pregnancy and duration are known to the generator);
-//   5. no generated note leaves content unmapped — everything planted is
-//      from the understood vocabulary, so `unmapped` must be empty and a
-//      note with expected flags never ends flag-free (no false all-clear);
-//   6. the planted name is recovered, wherever it sits in the note.
+//   dimensions: names and their positions · age values and phrasings ·
+//   pregnancy/breastfeeding/menstruation states · 0–4 symptoms from the
+//   full lexicon (with same-system pairs boosted) · locations ·
+//   durations in every form the parser claims to support · negations ·
+//   TYPO MUTATIONS of planted symptom words (validated unambiguous) ·
+//   LOCAL TERMS planted as themselves (apollo, jedijedi, iba, running
+//   stomach, whitlow) · DICTATION WRONG WORDS (committing, coffin, fiva
+//   — must land in unmapped, never be guessed) · stated-then-negated
+//   conflicts (the later negation governs, for symptoms and pregnancy)
+// · age stated twice · NUMBER TRAPS (temperature, weight, dosage,
+//   children counts, pad counts, money — never the age or duration) ·
+//   OBSTETRIC TRAPS ("6 months pregnant" is never an age) · NARRATIVE
+//   FILLER (arrival story — never a symptom, never suppresses a flag) ·
+//   NOISE (clause order shuffled, comma / full-stop / run-on
+//   separators, double spaces, Capitalised and ALL-CAPS clauses).
+//
+//   invariants: (1) extracted age is the planted age — never a duration
+//   or a trap number; (2) the planted duration is recovered, none
+//   invented; (3) every planted, non-negated cue is recorded (a typo'd
+//   cue still counts — the fuzzy pass must recover it), every negated
+//   cue is absent; (4) planted red/amber findings produce their flags;
+//   (5) no note leaves content unmapped unless the case planted traps,
+//   filler or a wrong word (allowUnmapped) — and a wrong word MUST land
+//   in unmapped with the not-understood amber, its cue absent; (6) the
+//   planted name is recovered wherever it sits.
 //
 // Run the full sweep on demand:  node test/fuzz-battery.mjs --count 200000
 // The standard suite (run-tests.mjs) runs a small seeded slice of this.
-import { parseVisitNote } from '../js/core/parse-note.js';
+import { parseVisitNote, fuzzyCueForWord } from '../js/core/parse-note.js';
 import { evaluateDangerSigns } from '../js/core/danger-signs.js';
 
 // --- Seeded RNG (mulberry32) — reproducible batteries -----------------------
@@ -78,7 +89,7 @@ function renderAge(rng, months) {
 // 'post' = after it) — or null when no flag is owed.
 const F = 'F'; const M = 'M';
 const ITEMS = [
-  { topic: 'fever', cue: 'fever', phrases: ['fever', 'hot body'], neg: ['no fever', 'denies fever'] },
+  { topic: 'fever', cue: 'fever', phrases: ['fever', 'hot body', 'iba'], neg: ['no fever', 'denies fever'] },
   { topic: 'cough', cue: 'cough', phrases: ['cough', 'coughing'], neg: ['no cough'] },
   { topic: 'fast_breathing', cue: 'fast_breathing', phrases: ['breathing fast', 'fast breathing'],
     expect: (c) => (c.ageMonths != null && c.ageMonths < 60 ? { id: 'fast_breathing_u5', level: 'red', phase: 'pre' } : { id: 'fast_breathing', level: 'amber', phase: 'pre' }) },
@@ -86,7 +97,7 @@ const ITEMS = [
   { topic: 'not_eating', cue: 'not_eating', phrases: ['not eating', 'not drinking', 'refusing food'], expect: () => ({ id: 'not_eating', level: 'red', phase: 'pre' }) },
   { topic: 'vomiting', cue: 'vomiting', phrases: ['vomiting'], neg: ['denies vomiting', 'no vomiting'] },
   { topic: 'vomiting_everything', cue: 'vomiting_everything', phrases: ['vomiting everything'], cross: ['vomiting'], expect: () => ({ id: 'vomiting_everything', level: 'red', phase: 'pre' }) },
-  { topic: 'diarrhoea', cue: 'diarrhoea', phrases: ['diarrhoea', 'watery stool'], neg: ['no diarrhoea'],
+  { topic: 'diarrhoea', cue: 'diarrhoea', phrases: ['diarrhoea', 'watery stool', 'running stomach'], neg: ['no diarrhoea'],
     expect: (c) => (c.durationDays != null && c.durationDays >= 14 ? { id: 'diarrhoea_long', level: 'amber', phase: 'pre' } : null) },
   { topic: 'blood_in_stool', cue: 'blood_in_stool', phrases: ['blood in the stool'], expect: () => ({ id: 'blood_in_stool', level: 'red', phase: 'pre' }) },
   { topic: 'convulsions', cue: 'convulsions', phrases: ['convulsions', 'having fits'], expect: () => ({ id: 'convulsions', level: 'red', phase: 'pre' }) },
@@ -115,7 +126,7 @@ const ITEMS = [
   { topic: 'bumps', cue: 'bumps', phrases: ['bumps on the leg'] },
   { topic: 'sores', cue: 'sores', phrases: ['sores on the foot'] },
   { topic: 'itching', cue: 'itching', phrases: ['itching on the back'] },
-  { topic: 'swelling', cue: 'swelling', phrases: ['swelling on the ankle'] },
+  { topic: 'swelling', cue: 'swelling', phrases: ['swelling on the ankle', 'whitlow'] },
   { topic: 'wound', cue: 'wound', phrases: ['cut on the hand', 'wound on the leg'] },
   { topic: 'genital_issue', cue: 'genital_issue',
     phrasesF: [{ text: 'rash on the genitals', cross: ['rash'] }, { text: 'sores on the genitals', cross: ['sores'] }, { text: 'itching on the private parts', cross: ['itching'] }],
@@ -151,8 +162,77 @@ const ITEMS = [
   { topic: 'snake_bite', cue: 'snake_bite', phrases: ['snake bite', 'bitten by a snake'], expect: () => ({ id: 'snake_bite', level: 'red', phase: 'post' }) },
   { topic: 'dog_bite', cue: 'dog_bite', phrases: ['dog bite', 'bitten by a dog'], expect: () => ({ id: 'dog_bite', level: 'amber', phase: 'post' }) },
   { topic: 'pain', cue: 'pain', phrases: ['pain in the leg', 'pain in the chest'] },
+  // Local terms, planted as themselves — real words with their own
+  // mappings, never typos.
+  { topic: 'conjunctivitis', cue: 'conjunctivitis', phrases: ['apollo', 'red eye'] },
+  { topic: 'haemorrhoids', cue: 'haemorrhoids', phrases: ['jedijedi', 'piles', 'pile'] },
 ];
 const BENIGN = ['drinking well', 'sleeping well', 'playing well', 'eating well', 'smiling'];
+
+// Same-system pairs, planted together more often than chance would —
+// two findings from one system must both survive extraction.
+const PAIRS = [
+  ['rash', 'sores'], ['cough', 'fast_breathing'], ['fever', 'headache'],
+  ['vomiting', 'diarrhoea'], ['itching', 'rash'], ['swelling', 'pain'],
+  ['cough', 'cold'], ['fever', 'cough'],
+];
+
+// Number traps: numbers that are NOT the age and NOT the duration.
+// Fever traps are skipped whenever the fever cue is planted or negated.
+const NUMBER_TRAPS = [
+  { text: 'temperature 39', feverTrap: true }, { text: 'temp 38.5', feverTrap: true },
+  { text: 'weighs 12 kg' }, { text: 'weight 65kg' }, { text: '500mg paracetamol' },
+  { text: 'two tablets' }, { text: 'mother of 3' }, { text: 'para 3' },
+  { text: 'gravida 2' }, { text: 'has 4 children' }, { text: 'used 6 pads' },
+  { text: 'paid 2000 naira' },
+];
+// Obstetric traps: how long the pregnancy has run — never an age.
+const OBSTETRIC_TRAPS = ['6 months pregnant', '3 months pregnant', 'pregnant 6 months', 'pregnant three months'];
+// Narrative filler: the arrival story. Never a symptom; it may count as
+// understood or land in unmapped, but it must never suppress a real flag
+// or corrupt the name, age or duration.
+const FILLER_CLAUSES = [
+  'brought the baby', 'came with her mother', 'came with her father',
+  'was sent by the school', 'lives in the village', 'brought by her mother',
+];
+// Dictation wrong words: same-sound substitutions a speech engine
+// produces. They are NOT typos of the lexicon — the fuzzy pass must
+// refuse them, the word must land in unmapped and the amber must fire.
+const WRONG_WORDS = [
+  { cue: 'vomiting', from: ['vomiting'], word: 'committing' },
+  { cue: 'cough', from: ['cough', 'coughing'], word: 'coffin' },
+  { cue: 'fever', from: ['fever'], word: 'fiva' },
+];
+// Topics whose later explicit negation can govern the whole note.
+const LATE_NEG_TOPICS = ['fever', 'vomiting', 'diarrhoea', 'headache', 'cough', 'abdominal_pain'];
+// The token a typo mutation may strike, per cue. Only unambiguous
+// mutations are planted: the generator validates each candidate with
+// the parser's own fuzzyCueForWord before using it.
+const MUTATE_TOKENS = {
+  fever: ['fever'], cough: ['cough', 'coughing'], vomiting: ['vomiting'],
+  diarrhoea: ['diarrhoea'], headache: ['headache'], rash: ['rash'],
+  itching: ['itching'], swelling: ['swelling'], convulsions: ['convulsions'],
+  unconscious: ['unconscious'], lethargic: ['lethargic'],
+  dizziness: ['dizzy', 'dizziness'], weakness: ['weak'], cold: ['catarrh'],
+  yellow_eyes: ['yellow'], sore_throat: ['throat'],
+};
+
+function mutateWord(rng, word, cue) {
+  for (let tries = 0; tries < 10; tries++) {
+    const op = pick(rng, ['del', 'dup', 'swap', 'sub']);
+    const i = Math.floor(rng() * word.length);
+    let cand = null;
+    if (op === 'del' && word.length > 3) cand = word.slice(0, i) + word.slice(i + 1);
+    else if (op === 'dup') cand = word.slice(0, i) + word[i] + word.slice(i);
+    else if (op === 'swap' && i < word.length - 1) cand = word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2);
+    else if (op === 'sub') {
+      const r = 'abcdefghijklmnopqrstuvwxyz'[Math.floor(rng() * 26)];
+      if (r !== word[i]) cand = word.slice(0, i) + r + word.slice(i + 1);
+    }
+    if (cand && cand !== word && fuzzyCueForWord(cand) === cue) return cand;
+  }
+  return null;
+}
 
 // Combination flags the generator can predict from co-planted cues.
 const COMBOS = [
@@ -194,10 +274,19 @@ export function generateCase(rng) {
   const ctx = { sex, ageMonths, pregnant: false, breastfeeding: false, topics: new Set(), cues: new Set(), durationDays: null };
 
   // State (one of none / pregnant / not pregnant / breastfeeding / period).
+  // A pregnancy stated and then explicitly negated later is governed by
+  // the later negation: ctx.pregnant stays false and the negation is
+  // pinned as the note's last clause.
   let stateClause = null;
+  let pinnedLast = null;
   const stateRoll = rng();
   if (sex === F && ageMonths >= 180 && ageMonths <= 588 && stateRoll < 0.22) {
-    ctx.pregnant = true; stateClause = pick(rng, ['pregnant', 'she is pregnant']);
+    stateClause = pick(rng, ['pregnant', 'she is pregnant']);
+    if (chance(rng, 0.25)) {
+      pinnedLast = 'not pregnant';
+    } else {
+      ctx.pregnant = true;
+    }
   } else if (sex === F && stateRoll < 0.34) {
     stateClause = 'not pregnant';
   } else if (sex === F && ageMonths >= 216 && ageMonths <= 540 && stateRoll < 0.46) {
@@ -207,21 +296,34 @@ export function generateCase(rng) {
     ctx.cues.add('period_ongoing'); ctx.topics.add('period_ongoing');
   }
 
-  // Symptoms: 0–4 distinct topics, eligibility-filtered.
+  // Symptoms: 0–4 distinct topics, eligibility-filtered, with a
+  // same-system pair planted together more often than chance.
   const want = pick(rng, [0, 1, 1, 1, 2, 2, 2, 3, 3, 4]);
   const planted = [];
   const used = new Set();
-  for (let tries = 0; tries < 24 && planted.length < want; tries++) {
-    const item = pick(rng, ITEMS);
-    if (used.has(item.topic) || (item.sex && item.sex !== sex)) continue;
-    if (item.needs && !item.needs(ctx)) continue;
+  const tryPlant = (item) => {
+    if (used.has(item.topic) || (item.sex && item.sex !== sex)) return false;
+    if (item.needs && !item.needs(ctx)) return false;
     // heavy period and its severe form share a cue — one or the other.
-    if (item.cue === 'heavy_period' && planted.some((p) => p.item.cue === 'heavy_period')) continue;
+    if (item.cue === 'heavy_period' && planted.some((p) => p.item.cue === 'heavy_period')) return false;
     used.add(item.topic);
     const chosen = pick(rng, phrasesFor(item, sex));
-    planted.push({ item, phrase: chosen.text, cross: chosen.cross || [] });
+    const entry = { item, phrase: chosen.text, cross: chosen.cross || [], exclude: false, mutated: false };
+    planted.push(entry);
     ctx.topics.add(item.topic); ctx.cues.add(item.cue);
-    for (const x of chosen.cross || []) ctx.cues.add(x);
+    for (const x of entry.cross) ctx.cues.add(x);
+    return true;
+  };
+  for (let tries = 0; tries < 24 && planted.length < want; tries++) {
+    const item = pick(rng, ITEMS);
+    if (!tryPlant(item)) continue;
+    if (planted.length < want && chance(rng, 0.3)) {
+      const pair = PAIRS.find(([a, b]) => a === item.topic || b === item.topic);
+      if (pair) {
+        const partner = ITEMS.find((i) => i.topic === (pair[0] === item.topic ? pair[1] : pair[0]));
+        if (partner) tryPlant(partner);
+      }
+    }
   }
 
   // One negation from a negatable topic not already used, whose cue no
@@ -234,6 +336,55 @@ export function generateCase(rng) {
       const item = pick(rng, candidates);
       negated.push({ item, phrase: pick(rng, item.neg) });
       used.add(item.topic);
+    }
+  }
+
+  // --- Adjustments: wrong words, later negations, typo mutations -------
+  // Each touches at most one planted entry, never the same entry twice,
+  // and updates the ground truth (ctx) BEFORE flags are predicted.
+  let wrongWord = null;
+  if (chance(rng, 0.12)) {
+    // The wrong word must be the ONLY source of its cue in the note:
+    // if another planted item produces the same cue (directly or via
+    // cross, e.g. "coughing up blood" beside a "coffin" plant), the cue
+    // is legitimately recorded and the absence assertion would be the
+    // generator's own bug.
+    const cands = planted.filter((p) => !p.exclude
+      && WRONG_WORDS.some((w) => w.cue === p.item.cue && w.from.includes(p.phrase))
+      && !planted.some((o) => o !== p && (o.item.cue === p.item.cue || (o.cross || []).includes(p.item.cue))));
+    if (cands.length) {
+      const entry = pick(rng, cands);
+      const w = WRONG_WORDS.find((x) => x.cue === entry.item.cue && x.from.includes(entry.phrase));
+      entry.phrase = w.word;
+      entry.exclude = true;
+      wrongWord = { word: w.word, cue: w.cue };
+      ctx.topics.delete(entry.item.topic); ctx.cues.delete(entry.item.cue);
+    }
+  }
+  if (!pinnedLast && chance(rng, 0.12)) {
+    const cands = planted.filter((p) => !p.exclude && !p.mutated
+      && LATE_NEG_TOPICS.includes(p.item.topic) && p.item.neg
+      && !planted.some((o) => o !== p && (o.item.cue === p.item.cue || (o.cross || []).includes(p.item.cue))));
+    if (cands.length) {
+      const entry = pick(rng, cands);
+      entry.exclude = true;
+      entry.lateNeg = true;
+      pinnedLast = pick(rng, entry.item.neg);
+      ctx.topics.delete(entry.item.topic); ctx.cues.delete(entry.item.cue);
+      negated.push({ item: entry.item, phrase: null }); // absence asserted via negatedCues
+    }
+  }
+  if (chance(rng, 0.35)) {
+    const cands = planted.filter((p) => !p.exclude
+      && (MUTATE_TOKENS[p.item.cue] || []).some((t) => new RegExp(`\\b${t}\\b`).test(p.phrase)));
+    if (cands.length) {
+      const entry = pick(rng, cands);
+      const token = (MUTATE_TOKENS[entry.item.cue] || []).find((t) => new RegExp(`\\b${t}\\b`).test(entry.phrase));
+      const mutated = token && mutateWord(rng, token, entry.item.cue);
+      if (mutated) {
+        entry.phrase = entry.phrase.replace(new RegExp(`\\b${token}\\b`), mutated);
+        entry.mutated = true;
+      }
     }
   }
 
@@ -255,8 +406,9 @@ export function generateCase(rng) {
   // Expected flags: per-item, combos, then the engine's suppression rules.
   const expected = [];
   const ctxFull = { ...ctx, durationDays: ctx.durationDays, ageMonths: ageStated ? ageMonths : null };
-  for (const { item } of planted) {
-    if (item.expect) { const e = item.expect(ctxFull); if (e) expected.push(e); }
+  for (const entry of planted) {
+    if (entry.exclude) continue;
+    if (entry.item.expect) { const e = entry.item.expect(ctxFull); if (e) expected.push(e); }
   }
   for (const combo of COMBOS) if (combo.when(ctxFull)) expected.push(combo.flag);
   // Fever 3+ days with no red already standing (the engine checks this
@@ -278,23 +430,53 @@ export function generateCase(rng) {
     || (ctx.topics.has('nosebleed') && (ctx.durationDays == null || ctx.durationDays >= 7))) {
     dropExp('bleeding_review');
   }
-  // Ear rule fires only when nothing before its section has flagged.
-  if (ctx.topics.has('ear_pain') && !expected.some((e) => e.phase === 'pre')) {
+  // Ear rule fires on its own merits whenever ear pain/discharge is
+  // present (aligned with the engine, 30 Nov build 8 fix round).
+  if (ctx.topics.has('ear_pain')) {
     expected.push({ id: 'ear', level: 'amber', phase: 'post' });
   }
-  // Skin rule fires when sores/wound are present and no red stands.
-  if ((ctx.topics.has('sores') || ctx.topics.has('wound')) && !expected.some((e) => e.level === 'red')) {
+  // Skin rule fires on its own merits whenever sores/wound are
+  // present (aligned with the engine, 30 Nov build 8 fix round).
+  if (ctx.topics.has('sores') || ctx.topics.has('wound')) {
     expected.push({ id: 'skin_sores', level: 'amber', phase: 'post' });
   }
+  // A dictation wrong word always owes the not-understood amber.
+  if (wrongWord) expected.push({ id: 'not_understood', level: 'amber', phase: 'post' });
   const expectedFlags = [...new Map(expected.map((e) => [e.id, e])).values()];
 
+  // Extra clauses: number traps, obstetric traps, narrative filler.
+  // Traps and filler relax the unmapped invariant for this case only —
+  // their own invariants (age/duration integrity, no flag suppression)
+  // are still asserted in full.
+  const extraClauses = [];
+  let allowUnmapped = false;
+  if (chance(rng, 0.3)) {
+    const feverBlocked = ctx.topics.has('fever') || negated.some((n) => n.item.topic === 'fever')
+      || planted.some((p) => p.exclude && p.item.topic === 'fever');
+    const traps = NUMBER_TRAPS.filter((t) => !t.feverTrap || !feverBlocked);
+    extraClauses.push(pick(rng, traps).text);
+    allowUnmapped = true;
+  }
+  if (ctx.pregnant && chance(rng, 0.3)) {
+    extraClauses.push(pick(rng, OBSTETRIC_TRAPS));
+  }
+  if (chance(rng, 0.3)) {
+    extraClauses.push(pick(rng, FILLER_CLAUSES));
+    if (chance(rng, 0.3)) extraClauses.push(pick(rng, FILLER_CLAUSES));
+    allowUnmapped = true;
+  }
+
   // Compose the note.
+  const style = pick(rng, ['comma', 'comma', 'comma', 'period', 'runon']);
   const clauses = [];
   let name = null; let nameClause = null; let pinnedFirst = null;
   if (chance(rng, 0.88)) {
     name = person.name;
     const forms = person.title ? ['title', 'name-is', 'leading'] : ['leading', 'name-is', 'called'];
-    const form = pick(rng, forms);
+    let form = pick(rng, forms);
+    // A run-on note has no comma or full stop after a leading name, and
+    // the parser's leading-name form needs one — use a cued form there.
+    if (style === 'runon' && form === 'leading') form = 'name-is';
     if (form === 'leading') pinnedFirst = person.name;
     else if (form === 'title') nameClause = `${person.title} ${person.name}`;
     else if (form === 'called') nameClause = `called ${person.name}`;
@@ -312,10 +494,12 @@ export function generateCase(rng) {
   }
   if (nameClause) clauses.push(nameClause);
   if (ageClause) clauses.push(ageClause);
+  if (ageClause && chance(rng, 0.15)) clauses.push(ageClause); // stated twice, identically
   if (stateClause) clauses.push(stateClause);
   clauses.push(...symptomClauses);
+  clauses.push(...extraClauses);
   if (benign) clauses.push(duration && symptomClauses.length === 0 ? `${benign} ${duration.phrase}` : benign);
-  for (const n of negated) clauses.push(n.phrase);
+  for (const n of negated) if (n.phrase) clauses.push(n.phrase);
   // Shuffle (Fisher–Yates), pinned leading name stays first.
   for (let i = clauses.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -327,16 +511,46 @@ export function generateCase(rng) {
     pinnedFirst = null; name = null;
   }
   if (pinnedFirst) clauses.unshift(pinnedFirst);
-  // Occasionally split into two sentences; the clause after a full stop is
-  // capitalised, as dictation would render it.
-  let note = clauses.join(', ');
-  const minSplit = pinnedFirst ? 2 : 1;
-  if (clauses.length > minSplit + 1 && chance(rng, 0.2)) {
-    const at = minSplit + Math.floor(rng() * (clauses.length - minSplit));
-    const head = clauses.slice(0, at).join(', ');
-    const tail = clauses.slice(at);
-    tail[0] = tail[0].charAt(0).toUpperCase() + tail[0].slice(1);
-    note = `${head}. ${tail.join(', ')}`;
+  // Noise: one clause shouted in capitals.
+  if (clauses.length > 1 && chance(rng, 0.12)) {
+    const i = Math.floor(rng() * clauses.length);
+    clauses[i] = clauses[i].toUpperCase();
+  }
+  let note;
+  if (style === 'period') {
+    note = clauses.map((c, i) => (i === 0 ? c : c.charAt(0).toUpperCase() + c.slice(1))).join('. ');
+  } else if (style === 'runon') {
+    note = clauses.join(' ');
+  } else {
+    note = clauses.join(chance(rng, 0.2) ? ',  ' : ', ');
+    // Occasionally split into two sentences; the clause after a full
+    // stop is capitalised, as dictation would render it.
+    const minSplit = pinnedFirst ? 2 : 1;
+    if (clauses.length > minSplit + 1 && chance(rng, 0.2)) {
+      const at = minSplit + Math.floor(rng() * (clauses.length - minSplit));
+      const head = clauses.slice(0, at).join(', ');
+      const tail = clauses.slice(at);
+      tail[0] = tail[0].charAt(0).toUpperCase() + tail[0].slice(1);
+      note = `${head}. ${tail.join(', ')}`;
+    }
+  }
+  // A later negation must stay later — it is pinned after everything.
+  if (pinnedLast) note += `, ${pinnedLast}`;
+  // Noise: the whole note shouted.
+  if (chance(rng, 0.05)) note = note.toUpperCase();
+
+  // A wrong word that lands, fully shouted, in the first clause of a
+  // note with NO planted name sits in the leading-name slot: "COFFIN,
+  // HAS 4 CHILDREN, ..." A reader cannot tell that from a shouted
+  // name — the two configurations are genuinely indistinguishable —
+  // so the assertion for this one configuration is that the word is
+  // RECORDED (as the name the parser took it for), never that it
+  // vanishes. Every other wrong-word placement keeps the full
+  // unmapped + amber assertions.
+  let wrongWordAsName = false;
+  if (wrongWord && !name) {
+    const firstClause = note.split(/[,;.]/)[0].trim();
+    if (firstClause === wrongWord.word.toUpperCase()) wrongWordAsName = true;
   }
 
   return {
@@ -347,9 +561,14 @@ export function generateCase(rng) {
       pregnant: ctx.pregnant,
       breastfeeding: ctx.breastfeeding,
       durationDays: duration ? duration.days : null,
-      cues: [...planted.map((p) => p.item.cue), ...(ctx.topics.has('period_ongoing') ? ['period_ongoing'] : [])],
-      negatedCues: negated.map((n) => n.item.cue),
-      expectedFlags,
+      cues: [...planted.filter((p) => !p.exclude).map((p) => p.item.cue), ...(ctx.topics.has('period_ongoing') ? ['period_ongoing'] : [])],
+      negatedCues: [...negated.map((n) => n.item.cue), ...planted.filter((p) => p.lateNeg).map((p) => p.item.cue)],
+      expectedFlags: wrongWordAsName
+        ? expectedFlags.filter((e) => e.id !== 'not_understood')
+        : expectedFlags,
+      allowUnmapped,
+      wrongWord,
+      wrongWordAsName,
     },
   };
 }
@@ -380,7 +599,25 @@ export function checkCase(testCase) {
     if (s.symptomIds.includes(cue)) fail('cue-negated-present', `negated cue ${cue} was recorded`);
   }
   if (p.name != null && s.patientName !== p.name) fail('name', `planted name ${p.name}, parser read ${s.patientName}`);
-  if (s.unmapped.length) fail('unmapped', `unmapped content: ${JSON.stringify(s.unmapped)}`);
+  if (p.wrongWord) {
+    if (s.symptomIds.includes(p.wrongWord.cue)) {
+      fail('wrong-word-guessed', `dictation wrong word "${p.wrongWord.word}" was guessed into ${p.wrongWord.cue}`);
+    }
+    if (p.wrongWordAsName) {
+      // Leading-name slot of a nameless, shouted note: the word must
+      // at least be recorded — as the name the parser took it for.
+      if ((s.patientName || '').toLowerCase() !== p.wrongWord.word) {
+        fail('wrong-word-dropped', `wrong word "${p.wrongWord.word}" in the leading-name slot was not recorded at all (name read: ${s.patientName})`);
+      }
+    } else if (!s.unmapped.join(' ').includes(p.wrongWord.word)) {
+      fail('wrong-word-dropped', `wrong word "${p.wrongWord.word}" did not land in unmapped (${JSON.stringify(s.unmapped)})`);
+    }
+    if (!p.wrongWordAsName && !flags.some((f) => f.id === 'not_understood' && f.level === 'amber')) {
+      fail('wrong-word-no-amber', `wrong word "${p.wrongWord.word}" raised no not-understood amber`);
+    }
+  } else if (!p.allowUnmapped && s.unmapped.length) {
+    fail('unmapped', `unmapped content: ${JSON.stringify(s.unmapped)}`);
+  }
   for (const e of p.expectedFlags) {
     if (!flags.some((f) => f.id === e.id && f.level === e.level)) {
       fail('flag-missing', `expected ${e.level}:${e.id}, got ${flags.map((f) => `${f.level}:${f.id}`).join(', ') || 'no flags'}`);
