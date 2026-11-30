@@ -6,6 +6,7 @@ import { parseVisitNote, summariseNote } from '../js/core/parse-note.js';
 import { evaluateDangerSigns } from '../js/core/danger-signs.js';
 import { createRouter, MODES, InferenceUnavailableError } from '../js/ai/router.js';
 import { structureVisit, liveScan, mergeModelStructure, explainSimply, draftReferralLetter } from '../js/pipeline.js';
+import { runFuzzBattery } from './fuzz-battery.mjs';
 
 let passed = 0;
 const ok = (name, fn) => { fn(); passed++; console.log(`  ✓ ${name}`); };
@@ -314,6 +315,58 @@ ok('bleeding from a stated place with no other rule raises the review amber', ()
   assert.ok(sx && sx.location === 'hand');
   const flags = evaluateDangerSigns(s);
   assert.ok(flags.some((f) => f.id === 'bleeding_review' && f.level === 'amber'));
+});
+
+console.log('Parser — menstruation (Joseph\'s direction, 30 Nov 2026)');
+ok('"period is currently ongoing" records menstruation ongoing — and no period flag', () => {
+  const s = parseVisitNote(JOSEPH_NOTE);
+  assert.ok(s.symptomIds.includes('period_ongoing'));
+  const flags = evaluateDangerSigns(s);
+  assert.ok(!flags.some((f) => f.id === 'missed_period' || f.id === 'heavy_period'));
+});
+ok('a period that is simply ongoing, on its own, raises no flag at all', () => {
+  const s = parseVisitNote('Bisi, 21 years, on her period');
+  assert.ok(s.symptomIds.includes('period_ongoing'));
+  assert.equal(evaluateDangerSigns(s).length, 0);
+});
+ok('missed period, not pregnant: the pregnancy-test amber fires', () => {
+  const s = parseVisitNote('Funke, 28 years, missed her period, no fever');
+  assert.equal(s.pregnant, false);
+  assert.ok(s.symptomIds.includes('missed_period'));
+  const f = evaluateDangerSigns(s).find((x) => x.id === 'missed_period');
+  assert.ok(f && f.level === 'amber');
+  assert.equal(f.action, 'Review at the centre: do a pregnancy test and ask when her last period was.');
+});
+ok('missed period while recorded pregnant raises no missed-period flag', () => {
+  const flags = evaluateDangerSigns(parseVisitNote('Funke, 28 years, pregnant, missed her period'));
+  assert.ok(!flags.some((f) => f.id === 'missed_period'));
+});
+ok('a stopped period at 62 raises no missed-period flag (not childbearing age)', () => {
+  const s = parseVisitNote('Mrs Bello, 62 years, period stopped');
+  assert.ok(s.symptomIds.includes('missed_period'));
+  assert.ok(!evaluateDangerSigns(s).some((f) => f.id === 'missed_period'));
+});
+ok('heavy period without clots or weakness is an amber review', () => {
+  const flags = evaluateDangerSigns(parseVisitNote('Sade, 35 years, heavy period since yesterday'));
+  const f = flags.find((x) => x.id === 'heavy_period');
+  assert.ok(f && f.level === 'amber');
+});
+ok('heavy period with clots is RED', () => {
+  const flags = evaluateDangerSigns(parseVisitNote('Sade, 35 years, heavy period with clots'));
+  assert.ok(flags.some((f) => f.id === 'heavy_period' && f.level === 'red'));
+});
+ok('heavy period with dizziness is RED', () => {
+  const flags = evaluateDangerSigns(parseVisitNote('Sade, 35 years, heavy period, feeling dizzy'));
+  assert.ok(flags.some((f) => f.id === 'heavy_period' && f.level === 'red'));
+});
+ok('painful period is recorded', () => {
+  assert.ok(parseVisitNote('Kemi, 19 years, period pain since yesterday').symptomIds.includes('period_pain'));
+});
+
+console.log('Combinatorial fuzz battery — seeded slice (full sweep: node test/fuzz-battery.mjs --count 200000)');
+ok('300 generated notes (seed 12345) violate no invariant', () => {
+  const r = runFuzzBattery({ seed: 12345, count: 300 });
+  assert.equal(r.failureCount, 0, JSON.stringify(r.failures.slice(0, 3), null, 1));
 });
 
 console.log(`\nAll ${passed} tests passed.`);

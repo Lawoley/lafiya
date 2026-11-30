@@ -96,6 +96,15 @@ export const SYMPTOM_CUES = [
   { id: 'coughing_blood', label: 'Coughing up blood', patterns: [/cough\w* (up )?blood/, /bringing up blood/, /spitting (up )?blood/, /blood[\s-]?stained (phlegm|sputum|spit)/, /\bbloody (phlegm|sputum|spit)\b/, /blood\w* in (the |her |his )?(phlegm|sputum)/] },
   { id: 'nosebleed', label: 'Nose bleeding', patterns: [/\bnose ?bleed\w*/, /bleeding (from|in) (the |her |his )?nose/, /blood (coming |flowing )?from (the |her |his )?nose/, /nose (is |keeps )?bleeding/] },
 
+  // --- Menstruation ---
+  // "Period" means menstruation, and its STATE matters: ongoing is normal
+  // and must never read as a problem by itself; missed, stopped and very
+  // heavy are findings with their own rules in danger-signs.js.
+  { id: 'period_ongoing', label: 'Period ongoing (menstruation)', patterns: [/period (is )?(currently )?ongoing/, /\bon (her |the )?period\b/, /\bmenstruating\b/, /seeing (her )?period/, /\bmenses\b/] },
+  { id: 'missed_period', label: 'Missed period', patterns: [/missed (her |a )?period/, /missed (her )?menses/, /period (is )?(late|overdue|missing)/, /\blate period\b/, /no period (for|since|in)\b/, /period (has )?(stopped|stop)\b/, /hasn'?t seen (her )?period/, /not seen (her )?period/, /skipped (her )?period/, /\bamenorrho?ea\b/] },
+  { id: 'heavy_period', label: 'Heavy period bleeding', patterns: [/heavy period/, /period (is )?(very )?heavy/, /heavy menstrual/, /soaking (through )?(many |several |her )?pads?/, /changing pads? (every|hourly)/, /\bflooding\b/, /clots? (in|with|during) (the |her )?period/, /period (with|has) clots?/, /\bmenorrhagia\b/] },
+  { id: 'period_pain', label: 'Painful period', patterns: [/painful period/, /period pain/, /period cramps?/, /menstrual (pain|cramps?)/, /cramps? (during|with|from) (her )?period/] },
+
   // --- Pain anywhere (location recorded) ---
   { id: 'pain', label: 'Pain', patterns: [/\bpain\b/, /\bpainful\b/, /\bache\b/, /\bhurting\b/, /\bhurt\b/], located: true },
 
@@ -142,7 +151,10 @@ const NEGATORS = new Set([
 function isNegatedAt(text, index, extraNegators) {
   const before = text.slice(0, index);
   let boundary = -1;
-  for (const b of [',', ';', '.', '!', '?', ' but ']) {
+  // A negator's scope ends at punctuation, at "but", and at subordinating
+  // conjunctions: in "not pregnant as period is currently ongoing" the
+  // "not" binds to "pregnant" only — it must not also negate the period.
+  for (const b of [',', ';', '.', '!', '?', ' but ', ' as ', ' because ']) {
     boundary = Math.max(boundary, before.lastIndexOf(b));
   }
   const words = before.slice(boundary + 1).trim().split(/\s+/).filter(Boolean).slice(-3);
@@ -238,9 +250,28 @@ function detectLocation(clause, cueId) {
   return null;
 }
 
+/** Every non-negated match of a pattern (bounded) — a generic cue whose
+ *  first mention sits inside a more specific phrase may still have an
+ *  independent mention elsewhere in the note. */
+function allPositiveMatches(text, pattern, cap = 8) {
+  const re = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+  const out = [];
+  let m;
+  while ((m = re.exec(text)) !== null && out.length < cap) {
+    if (!isNegatedAt(text, m.index)) out.push(m);
+    if (m[0].length === 0) re.lastIndex += 1;
+  }
+  return out;
+}
+
 function findSymptoms(lower) {
   const found = [];
   const rawMatches = [];
+  // Generic cues whose mentions can hide inside a specific phrase: every
+  // mention is kept so the dedupe below can tell "only ever mentioned as
+  // part of the specific phrase" from "also mentioned independently".
+  const GENERIC = { pain: 'specificPain', swelling: 'swollen_feet' };
+  const allMatches = {};
   for (const cue of SYMPTOM_CUES) {
     for (const pattern of cue.patterns) {
       const m = firstPositiveMatch(lower, pattern);
@@ -255,17 +286,43 @@ function findSymptoms(lower) {
           location: location || undefined,
         });
         rawMatches.push({ id: cue.id, clause });
+        if (GENERIC[cue.id]) {
+          allMatches[cue.id] = allPositiveMatches(lower, pattern)
+            .map((mm) => ({ clause: clauseAround(lower, mm.index, mm[0].length), match: mm }));
+        }
         break;
       }
     }
   }
   // Dedupe: a specific pain/swelling cue in the same clause already says
-  // what the generic one would — drop the generic duplicate.
-  const specificPain = new Set(['abdominal_pain', 'ear_pain', 'headache', 'sore_throat', 'dysuria']);
+  // what the generic one would — drop the generic duplicate ONLY when
+  // every mention of the generic cue sits inside a specific phrase. An
+  // independent mention ("ear pain. Pain in the leg") keeps the generic
+  // cue, located from its own clause.
+  const specificPain = new Set(['abdominal_pain', 'ear_pain', 'headache', 'sore_throat', 'dysuria', 'period_pain']);
   const drop = new Set();
-  for (const rm of rawMatches) {
-    if (rm.id === 'pain' && rawMatches.some((o) => o !== rm && specificPain.has(o.id) && o.clause === rm.clause)) drop.add('pain');
-    if (rm.id === 'swelling' && rawMatches.some((o) => o !== rm && o.id === 'swollen_feet' && o.clause === rm.clause)) drop.add('swelling');
+  const genericClash = (id, clashClauses) => {
+    const mentions = allMatches[id];
+    if (!mentions || !mentions.length) return false;
+    return mentions.every((mn) => clashClauses.has(mn.clause));
+  };
+  const painClash = new Set(rawMatches.filter((o) => specificPain.has(o.id)).map((o) => o.clause));
+  if (found.some((s) => s.id === 'pain') && genericClash('pain', painClash)) drop.add('pain');
+  const feetClash = new Set(rawMatches.filter((o) => o.id === 'swollen_feet').map((o) => o.clause));
+  if (found.some((s) => s.id === 'swelling') && genericClash('swelling', feetClash)) drop.add('swelling');
+  // If pain survives but its first mention was inside a specific phrase,
+  // re-locate it from the first independent mention.
+  if (!drop.has('pain') && allMatches.pain) {
+    const entry = found.find((s) => s.id === 'pain');
+    const independent = allMatches.pain.find((mn) => !painClash.has(mn.clause));
+    if (entry && independent) {
+      const firstClause = allMatches.pain[0].clause;
+      if (painClash.has(firstClause)) {
+        const loc = detectLocation(independent.clause, 'pain') || detectLocation(sentenceAround(lower, independent.match.index, independent.match[0].length), 'pain');
+        entry.label = loc ? `Pain (${loc})` : 'Pain';
+        entry.location = loc || undefined;
+      }
+    }
   }
   return found.filter((s) => !drop.has(s.id));
 }
@@ -303,7 +360,7 @@ function extractName(text) {
 // can never mistake "for two weeks" for an age. This is the fix for the
 // live-test failure: "red bumps ... for two weeks, 5 years old" recorded
 // the child's age as "2 weeks".
-const UNIT_DAYS = { day: 1, days: 1, week: 7, weeks: 7, month: 30, months: 30 };
+const UNIT_DAYS = { hour: 1 / 24, hours: 1 / 24, day: 1, days: 1, week: 7, weeks: 7, month: 30, months: 30 };
 
 function extractDuration(lower) {
   const done = (durationText, durationDays, m) => ({
@@ -317,20 +374,24 @@ function extractDuration(lower) {
   if (m) return done(`since ${m[1]}`, null, m);
   m = lower.match(/\bsince (last night|this morning)\b/);
   if (m) return done(`since ${m[1]}`, m[1] === 'last night' ? 1 : 0, m);
-  m = lower.match(/\bfor (?:the past |about |almost |over )?(\d+|[a-z]+)\s*(days?|weeks?|months?)\b/);
+  m = lower.match(/\bstarted (yesterday|last night|this morning)\b/);
+  if (m) return done(`started ${m[1]}`, m[1] === 'this morning' ? 0 : 1, m);
+  m = lower.match(/\bstarted last (week|month)\b/);
+  if (m) return done(`started last ${m[1]}`, m[1] === 'week' ? 7 : 30, m);
+  m = lower.match(/\bfor (?:the past |about |almost |over )?(\d+|[a-z]+)\s*(hours?|days?|weeks?|months?)\b/);
   if (m) {
     const n = wordToNumber(m[1]);
     if (n != null) return done(`for ${n} ${m[2]}`, n * UNIT_DAYS[m[2]], m);
   }
-  m = lower.match(/\b(\d+|[a-z]+)\s*(days?|weeks?)\s+(now|already)\b/);
+  m = lower.match(/\b(\d+|[a-z]+)\s*(hours?|days?|weeks?|months?)\s+(now|already)\b/);
   if (m) {
     const n = wordToNumber(m[1]);
     if (n != null) return done(`for ${n} ${m[2]}`, n * UNIT_DAYS[m[2]], m);
   }
-  m = lower.match(/\b(\d+|[a-z]+)\s+days?\s+ago\b/);
+  m = lower.match(/\b(\d+|[a-z]+)\s+(hours?|days?)\s+ago\b/);
   if (m) {
     const n = wordToNumber(m[1]);
-    if (n != null) return done(`started ${n} day${n === 1 ? '' : 's'} ago`, n, m);
+    if (n != null) return done(`started ${n} ${m[2]} ago`, n * UNIT_DAYS[m[2]], m);
   }
   m = lower.match(/\b(last night|this morning|today)\b/);
   if (m) return done(m[1] === 'today' ? 'today' : `since ${m[1]}`, m[1] === 'last night' ? 1 : 0, m);
@@ -384,8 +445,10 @@ const FILLER = new Set([
   'its', 'she', 'he', 'her', 'his', 'they', 'them', 'their', 'we', 'you',
   'i', 'my', 'your', 'our', 'me', 'him', 'us', 'this', 'that', 'with',
   'from', 'as', 'by', 'for', 'since', 'ago', 'now', 'today', 'yesterday',
+  'started', 'began',
   'last', 'night', 'morning', 'evening', 'day', 'days', 'week', 'weeks',
-  'month', 'months', 'year', 'years', 'yrs', 'old', 'currently', 'ongoing',
+  'month', 'months', 'year', 'years', 'yrs', 'old', 'aged', 'hour', 'hours',
+  'currently', 'ongoing',
   'still', 'slightly', 'very', 'really', 'just', 'also', 'again', 'well',
   'came', 'come', 'comes', 'says', 'said', 'keeps', 'keep', 'saying',
   'visit', 'visited', 'patient', 'child', 'baby', 'boy', 'girl', 'man',
@@ -417,7 +480,7 @@ function clauseUnderstood(clause, ctx) {
   // Name, age and duration clauses.
   const lc = clause.toLowerCase();
   if (ctx.name && lc.includes(ctx.name.toLowerCase())) return true;
-  if (/\b(pregnan|breastfeed|menstru|period)\w*/.test(lc)) return true;
+  if (/\b(pregnan|antenatal|breastfeed|menstru|period)\w*/.test(lc)) return true;
   // Any cue — asserted OR negated — means the clause was understood.
   // (Compared lowercased: a cue at the start of a dictated sentence is
   // capitalised — "Runny nose ..." — and is still understood.)
@@ -428,7 +491,8 @@ function clauseUnderstood(clause, ctx) {
     if (cue.patterns.some((p) => anyMatch(lc, p))) return true;
   }
   // Nothing left but filler / numbers / time words / benign status words.
-  const words = clause.toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);
+  // (Hyphens become spaces: "15-year-old" is the words 15, year, old.)
+  const words = clause.toLowerCase().replace(/[^a-z\s']/g, ' ').split(/\s+/).filter(Boolean);
   return words.every((w) => FILLER.has(w) || BENIGN.has(w) || wordToNumber(w) != null);
 }
 
@@ -437,7 +501,7 @@ function findUnmapped(raw, ctx) {
   for (const part of raw.split(/[,;.]+/)) {
     const clause = part.trim();
     if (!clause || clauseUnderstood(clause, ctx)) continue;
-    const words = clause.toLowerCase().replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);
+    const words = clause.toLowerCase().replace(/[^a-z\s']/g, ' ').split(/\s+/).filter(Boolean);
     const content = words.filter((w) => !FILLER.has(w) && !BENIGN.has(w) && wordToNumber(w) == null);
     const hasBodyWord = content.some((w) => BODY_WORDS.has(w));
     // Even ONE unknown content word is enough: a lone word like "cancer"
