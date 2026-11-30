@@ -134,12 +134,13 @@ textarea:focus, input:focus, select:focus { outline: 3px solid rgba(11, 107, 79,
 .saved-box { border: 1px solid #bfe3cc; background: var(--green-tint); border-radius: var(--radius); padding: 22px 16px; text-align: center; margin-top: 16px; }
 .saved-big { font-size: 22px; font-weight: 800; margin: 0 0 6px; color: var(--green-dark); }
 .disclaimer { max-width: 760px; margin: 0 auto; padding: 0 16px 24px; font-size: 14px; color: var(--ink-soft); }
+.build-line { max-width: 760px; margin: -14px auto 0; padding: 0 16px 24px; font-size: 12px; letter-spacing: .04em; color: var(--ink-soft); opacity: .75; }
 
 /* Print: a referral letter is carried on paper in this workflow. When a
    draft is on screen, print just the paperwork — no nav, no buttons.
    (Selectors and behaviour unchanged from the live stylesheet.) */
 @media print {
-  .topbar, .segmented, .offline-banner, .btn, .disclaimer, .steps, .hint { display: none !important; }
+  .topbar, .segmented, .offline-banner, .btn, .disclaimer, .build-line, .steps, .hint { display: none !important; }
   main { max-width: none; padding: 0; }
   .panel, .visit-card, .flag { border-width: 2px; break-inside: avoid; }
   .draft { background: #fff; border: 0; font-size: 13px; }
