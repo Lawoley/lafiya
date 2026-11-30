@@ -169,4 +169,68 @@ ok('a positive malaria test raises an amber flag', () => {
   assert.ok(flags.some((f) => f.id === 'malaria_positive' && f.level === 'amber'));
 });
 
+console.log('Parser rebuild — acceptance (Joseph\'s live tests, 30 Nov 2026)');
+const AYO = 'Ayo, red bumps all over penis for two weeks, 5 years old';
+ok('Ayo: age is 5 years — the 2 weeks are the duration, not the age', () => {
+  const s = parseVisitNote(AYO);
+  assert.equal(s.ageMonths, 60);
+  assert.equal(s.ageText, '5 years');
+  assert.equal(s.durationDays, 14);
+  assert.equal(s.durationText, 'for 2 weeks');
+});
+ok('Ayo: genital rash is recorded, with its location', () => {
+  const s = parseVisitNote(AYO);
+  assert.ok(s.symptomIds.includes('genital_issue'));
+  assert.ok(s.symptomIds.includes('bumps'));
+  assert.equal(s.symptoms.find((x) => x.id === 'genital_issue').location, 'genitals');
+});
+ok('Ayo: amber genital review is raised — no all-clear over a genital rash', () => {
+  const flags = evaluateDangerSigns(parseVisitNote(AYO));
+  assert.ok(flags.length > 0);
+  assert.ok(flags.some((f) => f.id === 'genital_review' && f.level === 'amber'));
+});
+ok('Emm sentence: unchanged correct result after the rebuild', () => {
+  const s = parseVisitNote(JOSEPH_NOTE);
+  assert.equal(s.pregnant, false);
+  assert.ok(s.symptomIds.includes('lactation'));
+  assert.deepEqual(s.unmapped, []);
+  assert.ok(evaluateDangerSigns(s).some((f) => f.id === 'lactation_review' && f.level === 'amber'));
+});
+ok('order-shuffled Ayo gives the same parse', () => {
+  const a = parseVisitNote(AYO);
+  const b = parseVisitNote('Ayo, 5 years old, for two weeks, red bumps all over penis');
+  assert.equal(b.ageMonths, a.ageMonths);
+  assert.equal(b.durationDays, a.durationDays);
+  assert.deepEqual([...b.symptomIds].sort(), [...a.symptomIds].sort());
+  assert.deepEqual(
+    evaluateDangerSigns(b).map((f) => f.id).sort(),
+    evaluateDangerSigns(a).map((f) => f.id).sort(),
+  );
+});
+ok('order-shuffled Emm gives the same parse', () => {
+  const b = parseVisitNote('Emm, not pregnant, lactation slightly, 22 years, no pain in breasts, period currently ongoing');
+  assert.equal(b.pregnant, false);
+  assert.equal(b.ageMonths, 264);
+  assert.ok(b.symptomIds.includes('lactation'));
+  assert.deepEqual(b.unmapped, []);
+});
+ok('unknown symptom (knee clicks): not-understood amber, never the all-clear', () => {
+  const s = parseVisitNote('her left knee clicks when she walks');
+  assert.ok(s.unmapped.length >= 1);
+  assert.ok(s.unmapped.join(' ').includes('knee'));
+  const flags = evaluateDangerSigns(s);
+  assert.ok(flags.some((f) => f.id === 'not_understood' && f.level === 'amber'));
+});
+ok('age/duration trap: "for 3 days, 4 years old"', () => {
+  const s = parseVisitNote('Bello, for 3 days, 4 years old, fever');
+  assert.equal(s.durationDays, 3);
+  assert.equal(s.ageMonths, 48);
+});
+ok('age/duration trap: "2 months old, sick since yesterday"', () => {
+  const s = parseVisitNote('2 months old, sick since yesterday');
+  assert.equal(s.ageMonths, 2);
+  assert.equal(s.durationDays, 1);
+  assert.equal(s.durationText, 'since yesterday');
+});
+
 console.log(`\nAll ${passed} tests passed.`);

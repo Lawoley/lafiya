@@ -46,7 +46,8 @@ export function mergeModelStructure(model, parsed) {
     if (!parsed.symptomIds.includes(id)) corrections.push(`Model added a symptom the checker could not confirm from the words: ${CUE_LABEL.get(id)} — kept, verify with the patient.`);
   }
   structured.symptomIds = [...union];
-  structured.symptoms = structured.symptomIds.map((id) => ({ id, label: CUE_LABEL.get(id) || id }));
+  const parsedById = new Map(parsed.symptoms.map((s) => [s.id, s]));
+  structured.symptoms = structured.symptomIds.map((id) => parsedById.get(id) || { id, label: CUE_LABEL.get(id) || id });
 
   // Name / age / duration: parser wins when it found a value.
   if (!structured.patientName && typeof model.patientName === 'string' && model.patientName.trim()) {
