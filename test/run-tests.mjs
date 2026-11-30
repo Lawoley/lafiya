@@ -233,4 +233,36 @@ ok('age/duration trap: "2 months old, sick since yesterday"', () => {
   assert.equal(s.durationText, 'since yesterday');
 });
 
+console.log('Parser — Mr Ade sentence (Joseph\'s live test, 30 Nov 2026)');
+const ADE = 'Cancer for five years now, vomiting since last week, Mr Ade, 75 years old';
+ok('Mr Ade: age is 75 years — the five years are the cancer history, not the age', () => {
+  const s = parseVisitNote(ADE);
+  assert.equal(s.ageMonths, 900);
+  assert.equal(s.ageText, '75 years');
+});
+ok('Mr Ade: vomiting recorded, "since last week" is the duration', () => {
+  const s = parseVisitNote(ADE);
+  assert.ok(s.symptomIds.includes('vomiting'));
+  assert.equal(s.durationText, 'since last week');
+  assert.equal(s.durationDays, 7);
+});
+ok('Mr Ade: name extracted from the title + name at the end of the note', () => {
+  assert.equal(parseVisitNote(ADE).patientName, 'Ade');
+});
+ok('Mr Ade: "cancer" surfaces as unmapped — the not-understood amber fires, no all-clear', () => {
+  const s = parseVisitNote(ADE);
+  assert.ok(s.unmapped.join(' ').includes('cancer'));
+  const flags = evaluateDangerSigns(s);
+  assert.ok(flags.length > 0);
+  assert.ok(flags.some((f) => f.id === 'not_understood' && f.level === 'amber'));
+});
+ok('dictation error "committing": lands in unmapped, amber fires, never an all-clear', () => {
+  const s = parseVisitNote('Cancer for five years now, committing since last week, Mr Ade, 75 years old');
+  assert.ok(!s.symptomIds.includes('vomiting'));
+  assert.ok(s.unmapped.join(' ').includes('committing'));
+  const flags = evaluateDangerSigns(s);
+  assert.ok(flags.length > 0);
+  assert.ok(flags.some((f) => f.id === 'not_understood' && f.level === 'amber'));
+});
+
 console.log(`\nAll ${passed} tests passed.`);
