@@ -2,7 +2,7 @@
 // Covers the shared engines, this variant's model-first/parser-verified
 // merge, the live scan used during dictation, and the Centre drafts.
 import assert from 'node:assert';
-import { parseVisitNote } from '../js/core/parse-note.js';
+import { parseVisitNote, summariseNote } from '../js/core/parse-note.js';
 import { evaluateDangerSigns } from '../js/core/danger-signs.js';
 import { createRouter, MODES, InferenceUnavailableError } from '../js/ai/router.js';
 import { structureVisit, liveScan, mergeModelStructure, explainSimply, draftReferralLetter } from '../js/pipeline.js';
@@ -117,6 +117,56 @@ await okAsync('a hanging on-device-only call falls back to the deterministic eng
   const r = await router.generate({ feature: 'x', mode: MODES.ON_DEVICE_ONLY, prompt: 'p', localFallback: () => 'rules text' });
   assert.equal(r.servedBy, 'local-rules');
   assert.equal(r.text, 'rules text');
+});
+
+console.log('Parser — negation and lactation (Joseph\'s live-test sentence, 30 Nov)');
+const JOSEPH_NOTE = 'Emm, 22 years, lactation slightly, not pregnant as period is currently ongoing, no pain in breasts';
+ok('"not pregnant" parses as NOT pregnant', () => {
+  assert.equal(parseVisitNote(JOSEPH_NOTE).pregnant, false);
+});
+ok('summary of that note does not call her pregnant', () => {
+  const s = summariseNote(parseVisitNote(JOSEPH_NOTE));
+  assert.ok(!s.includes(', pregnant') && !s.includes('pregnant:'));
+});
+ok('lactation is captured as a recorded symptom', () => {
+  assert.ok(parseVisitNote(JOSEPH_NOTE).symptomIds.includes('lactation'));
+});
+ok('lactation outside pregnancy/breastfeeding raises the amber review flag, no pregnancy flags', () => {
+  const flags = evaluateDangerSigns(parseVisitNote(JOSEPH_NOTE));
+  const f = flags.find((x) => x.id === 'lactation_review');
+  assert.ok(f && f.level === 'amber');
+  assert.ok(!flags.some((x) => x.id.startsWith('preg_')));
+});
+ok('"no fever" records no fever and raises no flags', () => {
+  const s = parseVisitNote('Bello, three years, no fever, drinking well');
+  assert.ok(!s.symptomIds.includes('fever'));
+  assert.equal(evaluateDangerSigns(s).length, 0);
+});
+ok('"denies vomiting" and "no diarrhoea" record neither', () => {
+  const s = parseVisitNote('Sade, five years, denies vomiting, no diarrhoea');
+  assert.ok(!s.symptomIds.includes('vomiting'));
+  assert.ok(!s.symptomIds.includes('diarrhoea'));
+});
+ok('"no stomach pain" records no abdominal pain', () => {
+  const s = parseVisitNote('Funke, 30 years, no stomach pain');
+  assert.ok(!s.symptomIds.includes('abdominal_pain'));
+});
+ok('"not eating" still raises the red not-eating flag', () => {
+  const flags = evaluateDangerSigns(parseVisitNote('Amina, two years, not eating'));
+  assert.ok(flags.some((f) => f.id === 'not_eating' && f.level === 'red'));
+});
+ok('a real pregnancy still parses pregnant and bleeding still flags red', () => {
+  const s = parseVisitNote('Funke, 25 years, pregnant, bleeding');
+  assert.equal(s.pregnant, true);
+  assert.ok(evaluateDangerSigns(s).some((f) => f.id === 'preg_bleeding' && f.level === 'red'));
+});
+ok('recorded abdominal pain raises an amber review flag', () => {
+  const flags = evaluateDangerSigns(parseVisitNote('Funke, 30 years, stomach pain since yesterday'));
+  assert.ok(flags.some((f) => f.id === 'abdominal_pain' && f.level === 'amber'));
+});
+ok('a positive malaria test raises an amber flag', () => {
+  const flags = evaluateDangerSigns(parseVisitNote('Bello, four years, fever, malaria test positive'));
+  assert.ok(flags.some((f) => f.id === 'malaria_positive' && f.level === 'amber'));
 });
 
 console.log(`\nAll ${passed} tests passed.`);

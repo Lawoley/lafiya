@@ -110,6 +110,28 @@ export function evaluateDangerSigns(structured) {
     amber('ear', 'Ear pain or discharge', 'Review at the centre; check for mastoid swelling behind the ear.', 'Ear pain or discharge recorded.');
   }
 
+  // --- Abdominal pain (parsed as a cue; needs its own review rule) ---
+  if (has(structured, 'abdominal_pain')) {
+    if (structured.pregnant) {
+      red('preg_abdominal_pain', 'Abdominal pain in pregnancy', 'Refer today. Abdominal pain in pregnancy needs same-day assessment at the centre.', 'Abdominal pain recorded in pregnancy.');
+    } else {
+      amber('abdominal_pain', 'Abdominal pain', 'Review at the centre today. Ask when it started, and check for vomiting, fever and a hard or swollen belly.', 'Abdominal pain was recorded.');
+    }
+  }
+
+  // --- Malaria test positive (parsed as a cue; needs its own rule) ---
+  if (has(structured, 'malaria_positive')) {
+    amber('malaria_positive', 'Malaria test positive', 'Start the full antimalarial course today as the protocol directs, and review if she is not improving in two days.', 'A positive malaria test was recorded.');
+  }
+
+  // --- Milk discharge outside pregnancy / breastfeeding ---
+  // Lactation in a woman who is neither pregnant nor breastfeeding is not a
+  // danger sign, but it is never a "record and forget" finding either: it
+  // needs a centre review. This is a flag to review, never a diagnosis.
+  if (has(structured, 'lactation') && !structured.pregnant && !structured.breastfeeding) {
+    amber('lactation_review', 'Milk discharge when not pregnant or breastfeeding', 'Review at the centre: do a pregnancy test, ask about medicines she is taking, and when it started.', 'Milk discharge (lactation) was recorded, and the note does not record pregnancy or breastfeeding.');
+  }
+
   // Sort: reds first, stable order otherwise.
   return flags.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
 }

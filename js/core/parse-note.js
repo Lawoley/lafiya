@@ -46,6 +46,7 @@ export const SYMPTOM_CUES = [
   { id: 'swollen_feet', label: 'Swollen feet / face', patterns: [/swollen (feet|face|hands|ankles)/, /\boedema\b/, /\bedema\b/] },
   { id: 'wasting', label: 'Visible wasting', patterns: [/\bwasting\b/, /very thin/, /\bmalnourished\b/, /\bunderweight\b/] },
   { id: 'ear_pain', label: 'Ear pain / discharge', patterns: [/ear (pain|ache|discharge)/, /pus from (the )?ear/] },
+  { id: 'lactation', label: 'Milk discharge (lactation)', patterns: [/\blactat\w*/, /\bgalactorrh/, /milk (discharge|leaking|leaks|coming|flowing)/, /(milk|discharge) from (the |her )?breasts?/, /breasts? (are |is )?(leaking|dripping)/, /\bnipple discharge\b/] },
   { id: 'abdominal_pain', label: 'Abdominal pain', patterns: [/(stomach|abdominal|belly) (pain|ache)/, /\btummy pain\b/] },
   { id: 'malaria_positive', label: 'Malaria test positive', patterns: [/malaria test (is )?positive/, /\brdt (is )?positive/, /\bmp (is )?positive/] },
 ];
@@ -60,10 +61,52 @@ const ACTION_CUES = [
   { label: 'Referred', patterns: [/refer/] },
 ];
 
+// --- Negation -------------------------------------------------------------
+// A cue only counts when it is actually asserted. Dictated notes are full of
+// negated findings ("not pregnant", "no fever", "denies vomiting", "no pain")
+// and treating those as present is a safety bug: a false "pregnant" switches
+// on the pregnancy rule set for a woman who is not pregnant. A match counts
+// as negated when a negator appears in the same clause (text since the last
+// comma / sentence break / "but") within the three words before the match.
+//
+// Careful exception: phrases that ARE symptoms in their own right start with
+// the negator itself — "not eating", "not drinking", "won't wake", "can't
+// keep anything down". Those patterns match starting AT the negator, so the
+// words before the match hold no negator and they still count. That is the
+// distinction between "not pregnant" (negates a status) and "not eating"
+// (the symptom phrase itself).
+const NEGATORS = new Set([
+  'not', 'no', 'never', 'none', 'nor', 'denies', 'denied', 'deny', 'without',
+  'isnt', 'arent', 'wasnt', 'werent', 'doesnt', 'dont',
+]);
+
+function isNegatedAt(text, index, extraNegators) {
+  const before = text.slice(0, index);
+  let boundary = -1;
+  for (const b of [',', ';', '.', '!', '?', ' but ']) {
+    boundary = Math.max(boundary, before.lastIndexOf(b));
+  }
+  const words = before.slice(boundary + 1).trim().split(/\s+/).filter(Boolean).slice(-3);
+  return words.some(
+    (w) => NEGATORS.has(w) || /n't$/.test(w) || (extraNegators && extraNegators.includes(w)),
+  );
+}
+
+/** First match of a pattern that is not negated, or null. */
+function firstPositiveMatch(text, pattern, extraNegators) {
+  const re = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (!isNegatedAt(text, m.index, extraNegators)) return m;
+    if (m[0].length === 0) re.lastIndex += 1;
+  }
+  return null;
+}
+
 function findCues(text, cueTable) {
   const found = [];
   for (const cue of cueTable) {
-    if (cue.patterns.some((p) => p.test(text))) {
+    if (cue.patterns.some((p) => firstPositiveMatch(text, p))) {
       found.push({ id: cue.id || cue.label, label: cue.label });
     }
   }
@@ -130,7 +173,9 @@ function extractDuration(lower) {
 export function parseVisitNote(rawText) {
   const raw = String(rawText || '').trim();
   const lower = ` ${raw.toLowerCase()} `;
-  const pregnant = /\bpregnan/.test(lower) || /\bantenatal\b/.test(lower) || /\bexpecting a baby\b/.test(lower);
+  const pregnant = [/\bpregnan\w*/, /\bantenatal\b/, /\bexpecting a baby\b/]
+    .some((p) => firstPositiveMatch(lower, p));
+  const breastfeeding = Boolean(firstPositiveMatch(lower, /\bbreastfeed\w*/, ['stopped']));
   const symptoms = findCues(lower, SYMPTOM_CUES);
   const actionsTaken = findCues(lower, ACTION_CUES).map((a) => a.label);
   const { ageText, ageMonths } = extractAge(lower);
@@ -141,6 +186,7 @@ export function parseVisitNote(rawText) {
     ageText,
     ageMonths,
     pregnant,
+    breastfeeding,
     symptoms,
     symptomIds: symptoms.map((s) => s.id),
     durationText,

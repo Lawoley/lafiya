@@ -1,7 +1,7 @@
 // Lafiya service worker — the app shell is cached so the PWA installs and
 // opens fully offline. Visit data never passes through here; it lives in
 // localStorage on the handset.
-const CACHE = 'lafiya-shell-v3';
+const CACHE = 'lafiya-shell-v4';
 const SHELL = [
   '.',
   'index.html',
