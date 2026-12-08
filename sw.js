@@ -5,7 +5,7 @@
 // fallback), and each new worker skips waiting, clears every old cache and
 // claims the open pages on activate. Visit data never passes through here;
 // it lives in localStorage on the handset.
-const CACHE = 'lafiya-shell-v8';
+const CACHE = 'lafiya-shell-v9';
 const SHELL = [
   '.',
   'index.html',

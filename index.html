@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#063f3a">
 <title>Lafiya — Offline Visit Companion</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -13,16 +13,19 @@
 <header class="topbar">
   <div class="brandline">
     <img src="icons/icon-192.png" alt="" class="brand-icon">
-    <h1>LAFIYA</h1>
+    <div class="brand-text">
+      <h1>Lafiya</h1>
+      <p class="tagline">Today's visits, sorted by urgency.</p>
+    </div>
   </div>
   <p id="status-line" class="status-line">Checking this phone…</p>
 </header>
 
 <nav class="segmented" role="navigation">
-  <button data-goto="board" class="seg active">Board</button>
-  <button data-goto="new" class="seg">New visit</button>
-  <button data-goto="guideline" class="seg">Guideline</button>
-  <button data-goto="centre" class="seg">Centre</button>
+  <button data-goto="board" class="seg active"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg><span>Board</span></button>
+  <button data-goto="new" class="seg"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>New visit</span></button>
+  <button data-goto="guideline" class="seg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg><span>Guideline</span></button>
+  <button data-goto="centre" class="seg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M12 9v6M9 12h6"/></svg><span>Centre</span></button>
 </nav>
 
 <div id="offline-banner" class="offline-banner" hidden>OFFLINE — everything on this phone still works. Visits, danger signs and guidelines are on-device.</div>
@@ -35,11 +38,11 @@
       <div class="tile tile-amber"><span id="count-amber" class="tile-num">0</span><span>REVIEW</span></div>
       <div class="tile tile-clear"><span id="count-clear" class="tile-num">0</span><span>ROUTINE</span></div>
     </div>
-    <button class="btn btn-big btn-primary" data-goto="new">+ NEW VISIT</button>
+    <button class="btn btn-big btn-primary" data-goto="new">+ New visit</button>
     <div id="visit-list" class="visit-list"></div>
     <div id="visit-empty" class="empty-state" hidden>
       <p class="empty-title">No visits yet today</p>
-      <p>Tap NEW VISIT. Say the visit out loud — Lafiya listens for danger signs while you speak.</p>
+      <p>Tap New visit. Say the visit out loud — Lafiya listens for danger signs while you speak.</p>
     </div>
   </section>
 
@@ -55,8 +58,8 @@
       <label class="field-label" for="note-input">Say or type the visit</label>
       <textarea id="note-input" rows="4" placeholder="Amina, two years, fever since yesterday, not eating, breathing fast"></textarea>
       <div class="row gap">
-        <button id="mic-btn" class="btn btn-ghost" type="button">🎙 SPEAK</button>
-        <button id="sample-btn" class="btn btn-ghost" type="button">SAMPLE</button>
+        <button id="mic-btn" class="btn btn-ghost" type="button">🎙 Speak</button>
+        <button id="sample-btn" class="btn btn-ghost" type="button">Sample</button>
       </div>
       <p id="mic-error" class="error-text" hidden></p>
       <div id="live-panel" class="live-panel" hidden>
@@ -64,7 +67,7 @@
         <div id="live-chips" class="chips"></div>
       </div>
       <div id="live-danger" class="live-danger" hidden></div>
-      <button id="structure-btn" class="btn btn-big btn-primary" type="button">CHECK THIS VISIT →</button>
+      <button id="structure-btn" class="btn btn-big btn-primary" type="button">Check this visit →</button>
       <p class="privacy-note">🔒 Structured on this phone only. Patient details never go to the cloud.</p>
     </div>
 
@@ -81,15 +84,15 @@
       </div>
       <div id="flags-panel"></div>
       <p id="ack-hint" class="hint" hidden>Tick each red flag to confirm you have seen the action before saving.</p>
-      <button id="save-btn" class="btn btn-big btn-primary" type="button" disabled>SAVE VISIT</button>
+      <button id="save-btn" class="btn btn-big btn-primary" type="button" disabled>Save visit</button>
       <button id="back-btn" class="btn btn-ghost" type="button">← Back to the note</button>
     </div>
 
     <div id="step-3" hidden>
       <div class="saved-box">
-        <p class="saved-big">✓ SAVED ON THIS PHONE</p>
+        <p class="saved-big">✓ Saved on this phone</p>
         <p>It will sync when you are back in range at the centre.</p>
-        <button class="btn btn-big btn-primary" data-goto="board" type="button">BACK TO BOARD</button>
+        <button class="btn btn-big btn-primary" data-goto="board" type="button">Back to board</button>
       </div>
     </div>
   </section>
@@ -100,7 +103,7 @@
     <p class="hint">Answers come from the protocol pack on this phone. No signal needed.</p>
     <label class="field-label" for="qa-input">Your question</label>
     <input id="qa-input" type="text" placeholder="How fast is fast breathing for a baby of 8 months?">
-    <button id="qa-btn" class="btn btn-big btn-primary" type="button">ASK</button>
+    <button id="qa-btn" class="btn btn-big btn-primary" type="button">Ask</button>
     <div id="qa-result" class="panel" hidden>
       <div class="result-head"><h3>Answer</h3><span id="qa-badge" class="badge"></span></div>
       <p id="qa-text"></p>
@@ -110,7 +113,7 @@
     <h3 class="section-title">Explain it simply</h3>
     <label class="field-label" for="explain-input">Instruction for the mother</label>
     <textarea id="explain-input" rows="2">Complete the full course of ORS and zinc. Administer paracetamol twice daily.</textarea>
-    <button id="explain-btn" class="btn btn-big btn-primary" type="button">EXPLAIN IT SIMPLY</button>
+    <button id="explain-btn" class="btn btn-big btn-primary" type="button">Explain it simply</button>
     <div id="explain-result" class="panel" hidden>
       <div class="result-head"><h3>Say it like this</h3><span id="explain-badge" class="badge"></span></div>
       <p id="explain-text"></p>
@@ -124,13 +127,13 @@
     <div class="panel">
       <h3>Sync</h3>
       <p id="sync-status">—</p>
-      <button id="sync-btn" class="btn btn-primary" type="button">SYNC NOW</button>
+      <button id="sync-btn" class="btn btn-primary" type="button">Sync now</button>
     </div>
     <div class="panel">
       <h3>Referral letter</h3>
       <label class="field-label" for="referral-select">Visit</label>
       <select id="referral-select"></select>
-      <button id="referral-btn" class="btn btn-big btn-primary" type="button">DRAFT REFERRAL LETTER</button>
+      <button id="referral-btn" class="btn btn-big btn-primary" type="button">Draft referral letter</button>
       <div id="referral-result" hidden>
         <div class="result-head"><h3>Draft</h3><span id="referral-badge" class="badge"></span></div>
         <pre id="referral-text" class="draft"></pre>
@@ -138,7 +141,7 @@
     </div>
     <div class="panel">
       <h3>Weekly caseload summary</h3>
-      <button id="weekly-btn" class="btn btn-big btn-primary" type="button">DRAFT WEEKLY SUMMARY</button>
+      <button id="weekly-btn" class="btn btn-big btn-primary" type="button">Draft weekly summary</button>
       <div id="weekly-result" hidden>
         <div class="result-head"><h3>Draft</h3><span id="weekly-badge" class="badge"></span></div>
         <pre id="weekly-text" class="draft"></pre>
